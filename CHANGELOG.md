@@ -1,3 +1,10 @@
+## [1.10.479] - 2026-11-30
+
+### Fixed (Botones de Impresion en Corte de Caja)
+- **Botones Imprimir Corte / Ver PDF / Previsualizar ocultos en dias sin ventas**:
+  - `cash-count.blade.php`: los botones dependian solo de `totalSales > 0`, por lo que al consultar por fecha un dia con unicamente cobros de creditos (sin ventas) no aparecian. Ahora se muestran si hay ventas, pagos recibidos o total en caja distinto de cero.
+  - Agregado `CashCountButtonsVisibilityTest` (3 pruebas).
+
 ## [1.10.477] - 2026-11-16
 
 ### Enhanced (Sincronización Dual de Respaldo Pre-Actualización en Auditoría y Rollback)
