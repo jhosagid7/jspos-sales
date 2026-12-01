@@ -322,6 +322,9 @@ class Customers extends Component
         if ($this->customer->usd_payment_discount === '') {
             $this->customer->usd_payment_discount = null;
         }
+        if ($this->customer->dispatch_route_id === '' || $this->customer->dispatch_route_id === '0' || $this->customer->dispatch_route_id === 0) {
+            $this->customer->dispatch_route_id = null;
+        }
 
         // Handle defaults for optional fields if empty/null
         if (empty($this->customer->wallet_balance)) {
@@ -359,6 +362,16 @@ class Customers extends Component
 
         // Save discount rules
         $this->saveDiscountRules();
+
+        // Sincronizar de inmediato al portal web para reflejar precios y ruta al instante
+        try {
+            $freshCustomer = Customer::with(['latestCustomerConfig', 'dispatchRoute'])->find($this->customer->id);
+            if ($freshCustomer) {
+                app(\App\Services\VpsSyncService::class)->pushSingleCustomer($freshCustomer);
+            }
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning("Instant customer VPS sync failed: " . $e->getMessage());
+        }
 
         $this->dispatch('noty', msg: 'CLIENTE SE GUARDO CORRECTAMENTE');
         

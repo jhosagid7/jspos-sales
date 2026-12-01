@@ -34,21 +34,7 @@ class VpsSyncService
 
         $products = Product::with(['category', 'images'])
             ->get()
-            ->map(function ($p) {
-                return [
-                    'id' => $p->id,
-                    'sku' => $p->sku,
-                    'name' => $p->name,
-                    'price' => (float) $p->price,
-                    'freight_type' => $p->freight_type ?? 'none',
-                    'freight_value' => (float) ($p->freight_value ?? 0),
-                    'stock_qty' => (float) $p->stock_qty,
-                    'photo' => $p->photo,
-                    'category_name' => $p->category ? $p->category->name : null,
-                    'status' => $p->status,
-                    'show_in_sales' => (bool) $p->show_in_sales,
-                ];
-            })
+            ->map(fn ($p) => $this->formatProductPayload($p))
             ->toArray();
 
         try {
@@ -85,34 +71,7 @@ class VpsSyncService
         // Only send customers that can log in (have password) or all customers
         $customers = Customer::with(['latestCustomerConfig', 'dispatchRoute'])
             ->get()
-            ->map(function ($c) {
-                $config = $c->latestCustomerConfig;
-                $route = $c->dispatchRoute;
-                return [
-                    'id' => $c->id,
-                    'name' => $c->name,
-                    'taxpayer_id' => $c->taxpayer_id,
-                    'email' => $c->email,
-                    'phone' => $c->phone,
-                    'password' => $c->password, // Already bcrypt hashed
-                    'address' => $c->address,
-                    'city' => $c->city,
-                    'seller_id' => $c->seller_id,
-                    'dispatch_route' => $route ? [
-                        'name' => $route->name,
-                        'route_type' => $route->route_type,
-                        'dispatch_day' => $route->dispatch_day,
-                        'cutoff_day' => $route->cutoff_day,
-                        'cutoff_time' => $route->cutoff_time,
-                    ] : null,
-                    'config' => $config ? [
-                        'commission_percent' => (float) $config->commission_percent,
-                        'freight_percent' => (float) $config->freight_percent,
-                        'exchange_diff_percent' => (float) $config->exchange_diff_percent,
-                        'base_markup_percent' => (float) ($config->base_markup_percent ?? 0),
-                    ] : null,
-                ];
-            })
+            ->map(fn ($c) => $this->formatCustomerPayload($c))
             ->toArray();
 
         try {
@@ -134,6 +93,61 @@ class VpsSyncService
             Log::error("VPS Sync Exception Customers: " . $e->getMessage());
             return ['success' => false, 'message' => $e->getMessage()];
         }
+    }
+
+    /**
+     * Format a product record for the sync payload
+     */
+    protected function formatProductPayload(Product $p): array
+    {
+        return [
+            'id' => $p->id,
+            'sku' => $p->sku,
+            'name' => $p->name,
+            'price' => (float) $p->price,
+            'freight_type' => $p->freight_type ?? 'none',
+            'freight_value' => (float) ($p->freight_value ?? 0),
+            'stock_qty' => (float) $p->stock_qty,
+            'photo' => $p->photo,
+            'category_name' => $p->category ? $p->category->name : null,
+            'status' => $p->status,
+            'show_in_sales' => (bool) $p->show_in_sales,
+        ];
+    }
+
+    /**
+     * Format a customer record with pricing configuration and active dispatch route
+     */
+    protected function formatCustomerPayload(Customer $c): array
+    {
+        $config = $c->latestCustomerConfig;
+        $route = $c->dispatchRoute;
+        $activeRoute = ($route && ($route->is_active ?? true)) ? $route : null;
+
+        return [
+            'id' => $c->id,
+            'name' => $c->name,
+            'taxpayer_id' => $c->taxpayer_id,
+            'email' => $c->email,
+            'phone' => $c->phone,
+            'password' => $c->password, // Already bcrypt hashed
+            'address' => $c->address,
+            'city' => $c->city,
+            'seller_id' => $c->seller_id,
+            'dispatch_route' => $activeRoute ? [
+                'name' => $activeRoute->name,
+                'route_type' => $activeRoute->route_type,
+                'dispatch_day' => $activeRoute->dispatch_day,
+                'cutoff_day' => $activeRoute->cutoff_day,
+                'cutoff_time' => $activeRoute->cutoff_time,
+            ] : null,
+            'config' => $config ? [
+                'commission_percent' => (float) $config->commission_percent,
+                'freight_percent' => (float) $config->freight_percent,
+                'exchange_diff_percent' => (float) $config->exchange_diff_percent,
+                'base_markup_percent' => (float) ($config->base_markup_percent ?? 0),
+            ] : null,
+        ];
     }
 
     /**
@@ -441,5 +455,135 @@ class VpsSyncService
             'failed' => $failed,
             'skipped' => $skipped,
         ];
+    }
+
+    /**
+     * Instantly sync a single customer (pricing config, password, route) to the VPS portal
+     */
+    public function pushSingleCustomer(Customer $customer): array
+    {
+        if (empty($this->token)) {
+            return ['success' => false, 'message' => 'VPS_SYNC_TOKEN no está configurado en .env'];
+        }
+
+        $customer->load(['latestCustomerConfig', 'dispatchRoute']);
+
+        try {
+            $response = Http::withHeaders([
+                'X-Sync-Token' => $this->token,
+                'Accept' => 'application/json',
+            ])->connectTimeout(3)->timeout(5)->post("{$this->baseUrl}/api/sync/customers", [
+                'customers' => [$this->formatCustomerPayload($customer)],
+            ]);
+
+            if ($response->successful()) {
+                Log::info("VPS Instant Sync: Cliente #{$customer->id} sincronizado.");
+                return ['success' => true, 'count' => 1, 'data' => $response->json()];
+            }
+
+            Log::warning("VPS Instant Sync Warning Customer #{$customer->id}: " . $response->body());
+            return ['success' => false, 'message' => $response->body()];
+        } catch (\Exception $e) {
+            Log::warning("VPS Instant Sync Exception Customer #{$customer->id}: " . $e->getMessage());
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Instantly sync a specific subset of customers by IDs (e.g., when a dispatch route changes)
+     */
+    public function pushCustomersByIds(array $customerIds): array
+    {
+        if (empty($this->token)) {
+            return ['success' => false, 'message' => 'VPS_SYNC_TOKEN no está configurado en .env'];
+        }
+
+        if (empty($customerIds)) {
+            return ['success' => true, 'count' => 0];
+        }
+
+        $customers = Customer::whereIn('id', $customerIds)
+            ->with(['latestCustomerConfig', 'dispatchRoute'])
+            ->get()
+            ->map(fn ($c) => $this->formatCustomerPayload($c))
+            ->toArray();
+
+        if (empty($customers)) {
+            return ['success' => true, 'count' => 0];
+        }
+
+        try {
+            $response = Http::withHeaders([
+                'X-Sync-Token' => $this->token,
+                'Accept' => 'application/json',
+            ])->connectTimeout(5)->timeout(15)->post("{$this->baseUrl}/api/sync/customers", [
+                'customers' => $customers,
+            ]);
+
+            if ($response->successful()) {
+                Log::info("VPS Instant Sync: " . count($customers) . " clientes de ruta sincronizados.");
+                return ['success' => true, 'count' => count($customers), 'data' => $response->json()];
+            }
+
+            Log::warning("VPS Instant Sync Warning CustomersByIds: " . $response->body());
+            return ['success' => false, 'message' => $response->body()];
+        } catch (\Exception $e) {
+            Log::warning("VPS Instant Sync Exception CustomersByIds: " . $e->getMessage());
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Instantly sync a single product (and its photo if changed) without sending full=true
+     */
+    public function pushSingleProduct(Product $product, bool $includeImage = true): array
+    {
+        if (empty($this->token)) {
+            return ['success' => false, 'message' => 'VPS_SYNC_TOKEN no está configurado en .env'];
+        }
+
+        $product->load(['category', 'images']);
+
+        try {
+            $response = Http::withHeaders([
+                'X-Sync-Token' => $this->token,
+                'Accept' => 'application/json',
+            ])->connectTimeout(3)->timeout(5)->post("{$this->baseUrl}/api/sync/catalog", [
+                'products' => [$this->formatProductPayload($product)],
+            ]);
+
+            if ($response->successful()) {
+                Log::info("VPS Instant Sync: Producto #{$product->id} sincronizado.");
+            } else {
+                Log::warning("VPS Instant Sync Warning Product #{$product->id}: " . $response->body());
+                return ['success' => false, 'message' => $response->body()];
+            }
+
+            if ($includeImage) {
+                $rawPhoto = $product->photo;
+                if (!empty($rawPhoto) && !str_contains($rawPhoto, 'noimage')) {
+                    $filename = basename($rawPhoto);
+                    $localPath = storage_path('app/public/products/' . $filename);
+                    if (file_exists($localPath)) {
+                        $stateFile = storage_path('app/vps_images_synced.json');
+                        $state = file_exists($stateFile) ? (json_decode(file_get_contents($stateFile), true) ?: []) : [];
+                        $mtime = filemtime($localPath);
+
+                        if (($state[$filename] ?? null) !== $mtime) {
+                            $imgRes = $this->uploadProductImage($localPath, $filename);
+                            if ($imgRes['success'] ?? false) {
+                                $state[$filename] = $mtime;
+                                file_put_contents($stateFile, json_encode($state));
+                            }
+                        }
+                    }
+                }
+            }
+
+            return ['success' => true, 'count' => 1, 'data' => $response->json()];
+        } catch (\Exception $e) {
+            Log::warning("VPS Instant Sync Exception Product #{$product->id}: " . $e->getMessage());
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
     }
 }

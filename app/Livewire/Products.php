@@ -465,6 +465,12 @@ class Products extends Component
             $this->resetErrorBag();
             $product = $this->form->store();
 
+            try {
+                app(\App\Services\VpsSyncService::class)->pushSingleProduct($product);
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning("Instant product store VPS sync failed: " . $e->getMessage());
+            }
+
             $this->dispatch('noty', msg: 'PRODUCTO CREADO');
             // Stay on form, switch to edit mode
             $this->Edit($product);
@@ -484,6 +490,15 @@ class Products extends Component
             $this->resetErrorBag();
 
             $this->form->update();
+
+            try {
+                $updatedProduct = Product::find($this->form->product_id);
+                if ($updatedProduct) {
+                    app(\App\Services\VpsSyncService::class)->pushSingleProduct($updatedProduct);
+                }
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning("Instant product update VPS sync failed: " . $e->getMessage());
+            }
 
             $this->dispatch('noty', msg: 'PRODUCTO ACTUALIZADO');
 

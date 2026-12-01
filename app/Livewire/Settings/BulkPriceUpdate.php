@@ -103,6 +103,12 @@ class BulkPriceUpdate extends Component
 
             DB::commit();
 
+            try {
+                app(\App\Services\VpsSyncService::class)->pushCatalog();
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning("Instant bulk price VPS sync failed: " . $e->getMessage());
+            }
+
             $this->dispatch('noty', msg: "¡Se actualizaron {$this->affected_count} productos existosamente!");
             
             // Reestablecer formulario

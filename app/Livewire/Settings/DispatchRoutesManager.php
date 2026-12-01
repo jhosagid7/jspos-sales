@@ -89,6 +89,7 @@ class DispatchRoutesManager extends Component
         if ($this->isEditing && $this->routeId) {
             $route = DispatchRoute::findOrFail($this->routeId);
             $route->update($data);
+            $this->syncRouteCustomers($route);
             $this->dispatch('noty', msg: 'Ruta de despacho actualizada exitosamente.');
         } else {
             DispatchRoute::create($data);
@@ -104,7 +105,20 @@ class DispatchRoutesManager extends Component
         $route->is_active = !$route->is_active;
         $route->save();
 
+        $this->syncRouteCustomers($route);
         $this->dispatch('noty', msg: 'Estado de la ruta actualizado.');
+    }
+
+    protected function syncRouteCustomers(DispatchRoute $route): void
+    {
+        try {
+            $customerIds = $route->customers()->pluck('id')->all();
+            if (!empty($customerIds)) {
+                app(\App\Services\VpsSyncService::class)->pushCustomersByIds($customerIds);
+            }
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning("Instant route VPS sync failed: " . $e->getMessage());
+        }
     }
 
     public function delete($id)
