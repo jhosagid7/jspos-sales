@@ -1,3 +1,12 @@
+## [1.10.481] - 2026-12-01
+
+### Added & Fixed (Sincronización Instantánea en Tiempo Real con Portal Web)
+- **Sincronización Instantánea de Clientes, Rutas y Productos hacia `jspedidos`**:
+  - `VpsSyncService.php`: Añadidos `pushSingleCustomer()`, `pushCustomersByIds()` y `pushSingleProduct()` con timeouts cortos (`3s` conexión / `5s` petición) y envío seguro sin bandera `full` para actualizaciones individuales. Las rutas inactivas (`is_active = false`) se envían como `null`.
+  - `Customers.php`: Al guardar un cliente, se normaliza `dispatch_route_id` vacío a `null` y se sincroniza de inmediato el registro recién guardado para reflejar al instante cambios de diferencial cambiario, comisión, flete, recargo, contraseña o ruta asignada.
+  - `DispatchRoutesManager.php`: Al editar o activar/desactivar una ruta de despacho, se re-sincronizan automáticamente los clientes asignados a esa ruta.
+  - `Products.php` y `BulkPriceUpdate.php`: Al crear/actualizar un producto o aplicar una actualización masiva de precios, los cambios (incluida foto nueva o modificada) se envían de inmediato al portal web, con tolerancia a fallos de red (`try/catch`) sin bloquear el POS.
+
 ## [1.10.480] - 2026-12-01
 
 ### Added & Enhanced (Sincronización Automática con Portal Web y Blindaje de Actualizador)
