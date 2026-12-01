@@ -1,3 +1,10 @@
+## [1.10.482] - 2026-12-01
+
+### Added & Fixed (Sincronización de Estado Facturado y Cancelado con Portal Web)
+- **Notificación Automática de Facturación y Eliminación de Pedidos Web hacia `jspedidos`**:
+  - `VpsSyncService.php`: Añadido `notifyOrderStatus()` para informar al portal web vía `POST /api/sync/orders/status` cuando una orden web (`ORD-VPS-...`) cambia de estado en oficina, omitiendo inmediatamente órdenes locales sin etiqueta web.
+  - `Sales.php`: Al convertir una orden web en venta/factura (`storeSale`), se notifica el estado `invoiced` con el número real de factura; al eliminar o marcar como procesada una orden (`UpdateStatusOrder` / `DestroyOrder`), se notifica `cancelled` o `invoiced` de inmediato con manejo resiliente (`try/catch`).
+
 ## [1.10.481] - 2026-12-01
 
 ### Added & Fixed (Sincronización Instantánea en Tiempo Real con Portal Web)
