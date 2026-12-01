@@ -5233,9 +5233,11 @@ class Sales extends Component
             }
 
             // Delete the source Order (if any) WITHIN the transaction for atomicity
+            $webSourceOrder = null;
             if ($this->order_id) {
                 $sourceOrder = Order::find($this->order_id);
                 if ($sourceOrder) {
+                    $webSourceOrder = clone $sourceOrder;
                     // Delete details first (if no cascade)
                     $sourceOrder->details()->delete();
                     $sourceOrder->delete();
@@ -5302,6 +5304,19 @@ class Sales extends Component
             }
 
             DB::commit();
+
+            if ($webSourceOrder) {
+                try {
+                    app(\App\Services\VpsSyncService::class)->notifyOrderStatus(
+                        $webSourceOrder,
+                        'invoiced',
+                        $invoiceNumber ?? ($sale->invoice_number ?? (string) $sale->id),
+                        'Pedido facturado en POS'
+                    );
+                } catch (\Throwable $e) {
+                    Log::warning("Could not sync invoiced order status to VPS: " . $e->getMessage());
+                }
+            }
 
             // Verificar si el abono inicial liquida la venta por completo (por ejemplo, crédito con inicial del 100%)
             $sale->checkSettlement();
@@ -5824,6 +5839,29 @@ class Sales extends Component
 
             DB::commit();
 
+            if ($status === 'deleted') {
+                try {
+                    app(\App\Services\VpsSyncService::class)->notifyOrderStatus(
+                        $order,
+                        'cancelled',
+                        null,
+                        'Orden eliminada desde oficina POS'
+                    );
+                } catch (\Throwable $e) {
+                    Log::warning("Could not sync deleted order status to VPS: " . $e->getMessage());
+                }
+            } elseif ($status === 'processed') {
+                try {
+                    app(\App\Services\VpsSyncService::class)->notifyOrderStatus(
+                        $order,
+                        'invoiced',
+                        $order->order_number,
+                        'Orden marcada como procesada en POS'
+                    );
+                } catch (\Throwable $e) {
+                    Log::warning("Could not sync processed order status to VPS: " . $e->getMessage());
+                }
+            }
 
             $this->dispatch('noty', msg: "Orden $msg correctamente");
         } catch (\Exception $th) {

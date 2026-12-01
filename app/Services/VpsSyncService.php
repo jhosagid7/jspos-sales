@@ -355,6 +355,46 @@ class VpsSyncService
     }
 
     /**
+     * Notify VPS portal when a web order is invoiced or deleted/cancelled in local POS
+     */
+    public function notifyOrderStatus(Order $order, string $status, ?string $invoiceNumber = null, ?string $reason = null): array
+    {
+        if (empty($this->token)) {
+            return ['success' => false, 'message' => 'VPS_SYNC_TOKEN no está configurado en .env'];
+        }
+
+        if (!preg_match('/(ORD-VPS-[A-Z0-9\-]+)/', (string) $order->notes, $matches)) {
+            return ['success' => true, 'skipped' => true];
+        }
+
+        $vpsOrderNumber = $matches[1];
+
+        try {
+            $response = Http::withHeaders([
+                'X-Sync-Token' => $this->token,
+                'Accept' => 'application/json',
+            ])->connectTimeout(3)->timeout(5)->post("{$this->baseUrl}/api/sync/orders/status", [
+                'vps_order_number' => $vpsOrderNumber,
+                'pos_order_number' => $order->order_number,
+                'status' => $status,
+                'invoice_number' => $invoiceNumber,
+                'reason' => $reason,
+            ]);
+
+            if ($response->successful()) {
+                Log::info("VPS Sync: Orden {$vpsOrderNumber} actualizada a '{$status}' en VPS.");
+                return ['success' => true, 'data' => $response->json()];
+            }
+
+            Log::warning("VPS Sync order status warning ({$vpsOrderNumber}): " . $response->body());
+            return ['success' => false, 'message' => $response->body()];
+        } catch (\Exception $e) {
+            Log::warning("VPS Sync Exception notifyOrderStatus ({$vpsOrderNumber}): " . $e->getMessage());
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+    }
+
+    /**
      * Upload a single product image to the VPS portal
      */
     public function uploadProductImage(string $filePath, ?string $filename = null): array
