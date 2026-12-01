@@ -32,7 +32,7 @@ class VpsSyncService
             return ['success' => false, 'message' => 'VPS_SYNC_TOKEN no está configurado en .env'];
         }
 
-        $products = Product::with(['category'])
+        $products = Product::with(['category', 'images'])
             ->get()
             ->map(function ($p) {
                 return [
@@ -119,7 +119,7 @@ class VpsSyncService
             $response = Http::withHeaders([
                 'X-Sync-Token' => $this->token,
                 'Accept' => 'application/json',
-            ])->timeout(30)->post("{$this->baseUrl}/api/sync/customers", [
+            ])->timeout(60)->post("{$this->baseUrl}/api/sync/customers", [
                 'customers' => $customers,
             ]);
 
@@ -389,6 +389,7 @@ class VpsSyncService
 
         $products = Product::where('status', 'available')
             ->where('show_in_sales', true)
+            ->with('images')
             ->get();
 
         $uploaded = 0;
@@ -424,6 +425,9 @@ class VpsSyncService
             if ($res['success']) {
                 $state[$filename] = $mtime;
                 $uploaded++;
+                if ($uploaded % 10 === 0) {
+                    file_put_contents($stateFile, json_encode($state));
+                }
             } else {
                 $failed++;
             }

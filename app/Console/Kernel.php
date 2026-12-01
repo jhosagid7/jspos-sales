@@ -92,8 +92,8 @@ class Kernel extends ConsoleKernel
             ->withoutOverlapping()
             ->runInBackground();
 
-        // Precios, productos y clientes (listas de precio por cliente) hacia la web
-        $schedule->command('vps:sync --push-catalog --push-customers')
+        // Precios, productos, clientes (listas de precio) y administradores hacia la web
+        $schedule->command('vps:sync --push-catalog --push-customers --push-admins')
             ->everyFiveMinutes()
             ->withoutOverlapping()
             ->runInBackground();
