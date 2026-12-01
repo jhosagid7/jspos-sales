@@ -383,6 +383,10 @@ class VpsSyncService
      */
     public function pushProductImages(): array
     {
+        if (empty($this->token)) {
+            return ['success' => false, 'message' => 'VPS_SYNC_TOKEN no está configurado en .env'];
+        }
+
         $products = Product::where('status', 'available')
             ->where('show_in_sales', true)
             ->get();
