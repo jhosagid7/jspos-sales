@@ -1,3 +1,13 @@
+## [1.10.480] - 2026-12-01
+
+### Added & Enhanced (Sincronización Automática con Portal Web y Blindaje de Actualizador)
+- **Sincronización Automática de Precios, Clientes, Administradores e Imágenes hacia `jspedidos`**:
+  - `Kernel.php`: Programado `vps:sync --push-catalog --push-customers --push-admins` cada 5 minutos y `vps:sync --push-images` cada 10 minutos para mantener actualizados precios personalizados por cliente, productos nuevos/ocultos, credenciales de administrador y fotos.
+  - `VpsSyncService.php`: `pushCatalog()` envía el catálogo completo (`full: true`) con su estado real (`show_in_sales`) y eager loading de `images`; `pushCustomers()` amplía timeout a 60s; `pushProductImages()` usa eager loading, guarda progreso incremental cada 10 fotos (reanudable ante cortes de red), omite fotos sin cambios por fecha de modificación y se detiene de inmediato si `VPS_SYNC_TOKEN` no está configurado.
+- **Blindaje Anti-Congelamiento de Descarga y Auto-Verificación en Actualizador** (integrado desde 1.10.478):
+  - `UpdateService.php`: Añadidas opciones `CURLOPT_LOW_SPEED_LIMIT` (5 KB/s), `CURLOPT_LOW_SPEED_TIME` (20s), timeout de 180s y `connectTimeout` de 30s en `downloadUpdate()`.
+  - `update-system.blade.php`: Verificación automática contra `/system/current-version` ante timeout o error AJAX para confirmar actualizaciones completadas en segundo plano.
+
 ## [1.10.479] - 2026-11-30
 
 ### Fixed (Botones de Impresion en Corte de Caja)
