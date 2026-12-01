@@ -32,9 +32,7 @@ class VpsSyncService
             return ['success' => false, 'message' => 'VPS_SYNC_TOKEN no está configurado en .env'];
         }
 
-        $products = Product::where('status', 'available')
-            ->where('show_in_sales', true)
-            ->with(['category'])
+        $products = Product::with(['category'])
             ->get()
             ->map(function ($p) {
                 return [
@@ -48,7 +46,7 @@ class VpsSyncService
                     'photo' => $p->photo,
                     'category_name' => $p->category ? $p->category->name : null,
                     'status' => $p->status,
-                    'show_in_sales' => true,
+                    'show_in_sales' => (bool) $p->show_in_sales,
                 ];
             })
             ->toArray();
@@ -57,7 +55,8 @@ class VpsSyncService
             $response = Http::withHeaders([
                 'X-Sync-Token' => $this->token,
                 'Accept' => 'application/json',
-            ])->timeout(30)->post("{$this->baseUrl}/api/sync/catalog", [
+            ])->timeout(60)->post("{$this->baseUrl}/api/sync/catalog", [
+                'full' => true,
                 'products' => $products,
             ]);
 
@@ -392,6 +391,10 @@ class VpsSyncService
         $failed = 0;
         $skipped = 0;
 
+        // Track already-uploaded files (filename => mtime) to avoid re-sending unchanged images
+        $stateFile = storage_path('app/vps_images_synced.json');
+        $state = file_exists($stateFile) ? (json_decode(file_get_contents($stateFile), true) ?: []) : [];
+
         foreach ($products as $p) {
             $rawPhoto = $p->photo;
             if (empty($rawPhoto) || str_contains($rawPhoto, 'noimage')) {
@@ -407,13 +410,22 @@ class VpsSyncService
                 continue;
             }
 
+            $mtime = filemtime($localPath);
+            if (($state[$filename] ?? null) === $mtime) {
+                $skipped++;
+                continue;
+            }
+
             $res = $this->uploadProductImage($localPath, $filename);
             if ($res['success']) {
+                $state[$filename] = $mtime;
                 $uploaded++;
             } else {
                 $failed++;
             }
         }
+
+        file_put_contents($stateFile, json_encode($state));
 
         return [
             'success' => true,
