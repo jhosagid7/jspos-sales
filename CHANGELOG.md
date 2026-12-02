@@ -1,3 +1,12 @@
+## [1.10.484] - 2026-12-02
+
+### Added & Fixed (Aislamiento Limpio del Módulo Portal Web VPS para Multi-Cliente)
+- **Activación Condicional y Segura (`config/services.php`, `VpsSyncService.php`)**:
+  - Eliminada la URL por defecto codificada en `VpsSyncService.php`; ahora exige que tanto `VPS_SYNC_URL` como `VPS_SYNC_TOKEN` estén configurados en `.env` (vía `config('services.vps_sync.*')` y `env(...)`).
+  - Añadidos `VpsSyncService::isEnabled()` e `isConfigured()` usados como guarda uniforme en todos los métodos de sincronización.
+- **Cero Ruido en Clientes sin Portal Web (`Kernel.php`, `SyncVpsOrdersCommand.php`, `Sales.php`, `process-order.blade.php`)**:
+  - En instalaciones donde no está configurado el portal web, el programador (`Kernel.php`) no agenda las tareas `vps:sync` y el botón *"🔄 Sincronizar Pedidos Web"* junto con el banner de solicitudes de edición permanecen ocultos en *Procesar Órdenes*.
+
 ## [1.10.483] - 2026-12-02
 
 ### Added & Fixed (Auditoría Completa de Pedidos Web y Reenvío Sin Duplicados)
