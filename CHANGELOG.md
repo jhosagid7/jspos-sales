@@ -1,3 +1,12 @@
+## [1.10.486] - 2026-12-02
+
+### Added & Enhanced (Disponibilidad Real y Stock Apartado en Órdenes para Portal Web)
+- **Sincronización de `manage_stock` y Stock Real Disponible (`VpsSyncService.php`)**:
+  - Ahora envía `manage_stock` y la bandera `check_stock_reservation` hacia el portal web `jspedidos`.
+  - Cuando el interruptor de reserva en órdenes (`check_stock_reservation`) está activo en Configuración, descuenta automáticamente del stock enviado a la web las cantidades ya apartadas en órdenes activas de oficina (pendientes/borrador), sin afectar artículos o servicios que no controlan inventario (`manage_stock = false`).
+- **Actualización Instantánea al Crear/Editar/Facturar/Eliminar Órdenes (`Sales.php`, `Settings.php`, `VpsSyncService::pushProductsByIds`)**:
+  - Al descargar pedidos web (`pullPendingOrders`), guardar o modificar una orden (`storeOrder`), facturar (`storeSale`), procesar o eliminar una orden (`UpdateStatusOrder`) o cambiar el interruptor en *Configuración General* (`Settings.php`), se re-sincroniza de inmediato la disponibilidad real de los productos involucrados hacia el portal web.
+
 ## [1.10.485] - 2026-12-02
 
 ### Fixed (Corrección de Menú Desplegable y Búsqueda en Procesar Órdenes)
