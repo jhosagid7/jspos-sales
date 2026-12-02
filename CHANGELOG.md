@@ -1,3 +1,13 @@
+## [1.10.485] - 2026-12-02
+
+### Fixed (Corrección de Menú Desplegable y Búsqueda en Procesar Órdenes)
+- **Menú desplegable de la flechita (`Cargar | ▾`) abre estable al primer clic (`process-order.blade.php`)**:
+  - Se agregó un manejador delegado sobre `#modalProcessOrder` con `e.preventDefault(); e.stopPropagation(); $(this).dropdown('toggle');` evitando la condición de carrera en Bootstrap 4.6.2 que cerraba el menú inmediatamente al hacer el primer clic en filas renderizadas por Livewire.
+  - Se añadió `wire:key="order-row-{{ $order->id }}"` a cada fila y `min-height: 260px` a la tabla para evitar recortes visuales cuando hay pocas órdenes.
+- **Las órdenes ya no desaparecen después de abrir detalles, notas o historial (`process-order.blade.php`, `Sales.php`)**:
+  - Se cerró correctamente la etiqueta `</div>` faltante de `#modalProcessOrder` antes de incluir los sub-modales (`order-detail`, `order-detail-note`, `order-history`), evitando que cerrar un sub-modal apagara `showProcessOrderModal`.
+  - Se filtraron los eventos `show/shown/hidden.bs.modal` por `e.target !== this`, se restauró `body.modal-open` al cerrar sub-modales y se actualizó el buscador a `wire:model.live.debounce.350ms="searchOrder"` con reseteo automático de página al buscar o filtrar.
+
 ## [1.10.484] - 2026-12-02
 
 ### Added & Fixed (Aislamiento Limpio del Módulo Portal Web VPS para Multi-Cliente)
