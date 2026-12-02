@@ -17,6 +17,15 @@
                                             @case('created')
                                                 <i class="fas fa-plus-circle text-success mr-2"></i> Apertura de Orden
                                                 @break
+                                            @case('created_from_vps')
+                                                <i class="fas fa-globe text-success mr-2"></i> Pedido desde Portal Web
+                                                @break
+                                            @case('updated_from_vps')
+                                                <i class="fas fa-user-edit text-info mr-2"></i> Modificada por Cliente (Portal Web)
+                                                @break
+                                            @case('edited')
+                                                <i class="fas fa-edit text-primary mr-2"></i> Orden Modificada
+                                                @break
                                             @case('sent_to_office')
                                                 <i class="fas fa-paper-plane text-info mr-2"></i> Enviada a Oficina
                                                 @break
@@ -40,16 +49,16 @@
                                 <p class="mt-1 mb-1 text-dark" style="font-weight: 500;">
                                     {{ $log['description'] }}
                                 </p>
+                                @php
+                                    $details = is_array($log['details'] ?? null) ? $log['details'] : [];
+                                    $actorName = $details['actor_name'] ?? ($log['user']['name'] ?? 'Sistema');
+                                @endphp
                                 <div class="d-flex align-items-center">
                                     <span class="badge badge-light-secondary mr-2">
-                                        <i class="fas fa-user-edit mr-1"></i> {{ $log['user']['name'] ?? 'Sistema' }}
+                                        <i class="fas fa-user-edit mr-1"></i> {{ $actorName }}
                                     </span>
-                                    
-                                    @php 
-                                        $details = $log['details']; 
-                                    @endphp
-                                    
-                                    @if($log['action'] == 'created' && isset($details['items_count']))
+
+                                    @if(in_array($log['action'], ['created', 'created_from_vps', 'updated_from_vps']) && isset($details['items_count']))
                                         <span class="badge badge-light-success">
                                             {{ $details['items_count'] }} productos cargados
                                         </span>

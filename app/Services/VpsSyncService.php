@@ -222,50 +222,172 @@ class VpsSyncService
                 try {
                     $customer = Customer::find($vpsOrder['customer_id']);
                     $assignedSellerId = ($customer && $customer->seller_id) ? $customer->seller_id : 1;
+                    $customerName = $customer ? $customer->name : ($vpsOrder['customer']['name'] ?? 'Cliente Web');
 
-                    // Correlative Order Sequence
                     $config = Configuration::lockForUpdate()->first();
-                    $config->order_sequence += 1;
-                    $config->save();
-                    $posOrderNumber = 'P' . str_pad($config->order_sequence, 8, '0', STR_PAD_LEFT);
-
+                    $routeName = ($customer && $customer->dispatchRoute) ? $customer->dispatchRoute->name : 'General';
                     $deliveryNote = ($vpsOrder['delivery_type'] ?? 'route') === 'pickup'
                         ? '🏢 [RETIRO EN SEDE]'
-                        : '🚚 [RUTA: ' . ($customer->dispatchRoute->name ?? 'General') . ']';
+                        : '🚚 [RUTA: ' . $routeName . ']';
+                    $orderNotes = "{$deliveryNote} Pedido Web [{$vpsOrder['vps_order_number']}]. " . ($vpsOrder['notes'] ?? '');
 
-                    $localOrder = Order::create([
-                        'order_number' => $posOrderNumber,
-                        'customer_id' => $vpsOrder['customer_id'],
-                        'user_id' => $assignedSellerId,
-                        'status' => 'pending', // Pending for office review
-                        'total' => (float) $vpsOrder['total'],
-                        'items' => count($vpsOrder['details'] ?? []),
-                        'notes' => "{$deliveryNote} Pedido Web [{$vpsOrder['vps_order_number']}]. " . ($vpsOrder['notes'] ?? ''),
-                        'discount' => 0,
-                    ]);
-
-                    foreach ($vpsOrder['details'] as $detail) {
-                        $product = Product::find($detail['product_id']);
-                        $regularPrice = $product ? (float) $product->price : (float) $detail['regular_price'];
-
-                        OrderDetail::create([
-                            'order_id' => $localOrder->id,
-                            'product_id' => $detail['product_id'],
-                            'quantity' => (float) $detail['quantity'],
-                            'regular_price' => $regularPrice,
-                            'sale_price' => (float) $detail['sale_price'],
-                            'discount' => 0,
-                            'warehouse_id' => $config->default_warehouse_id ?? 1,
-                        ]);
+                    // Check if this web order already exists in POS (customer re-submitted after draft edit)
+                    $existingOrder = null;
+                    if (!empty($vpsOrder['pos_order_number'])) {
+                        $existingOrder = Order::where('order_number', $vpsOrder['pos_order_number'])
+                            ->where('status', '!=', 'deleted')
+                            ->first();
+                    }
+                    if (!$existingOrder && !empty($vpsOrder['vps_order_number'])) {
+                        $existingOrder = Order::where('notes', 'like', "%[{$vpsOrder['vps_order_number']}]%")
+                            ->where('status', '!=', 'deleted')
+                            ->first();
                     }
 
-                    OrderHistoryLog::create([
-                        'order_id' => $localOrder->id,
-                        'user_id' => $assignedSellerId,
-                        'action' => 'created_from_vps',
-                        'description' => "Pedido recibido automáticamente desde portal VPS ({$vpsOrder['vps_order_number']})",
-                        'details' => ['vps_order_id' => $vpsOrder['id'], 'vps_order_number' => $vpsOrder['vps_order_number']],
-                    ]);
+                    if ($existingOrder) {
+                        $oldDetails = OrderDetail::with('product')->where('order_id', $existingOrder->id)->get();
+                        $oldByPid = [];
+                        foreach ($oldDetails as $od) {
+                            $pid = $od->product_id;
+                            $prodName = $od->product ? $od->product->name : "Producto #{$pid}";
+                            if (!isset($oldByPid[$pid])) {
+                                $oldByPid[$pid] = ['qty' => 0.0, 'name' => $prodName];
+                            }
+                            $oldByPid[$pid]['qty'] += (float) $od->quantity;
+                        }
+
+                        $newByPid = [];
+                        foreach ($vpsOrder['details'] ?? [] as $detail) {
+                            $pid = $detail['product_id'];
+                            $newByPid[$pid] = ($newByPid[$pid] ?? 0.0) + (float) $detail['quantity'];
+                        }
+
+                        $changes = [];
+                        foreach ($oldByPid as $pid => $oldInfo) {
+                            if (!isset($newByPid[$pid])) {
+                                $changes[] = "QUITÓ: {$oldInfo['name']} (Cant: {$oldInfo['qty']})";
+                            }
+                        }
+                        foreach ($newByPid as $pid => $newQty) {
+                            $product = Product::find($pid);
+                            $prodName = $product ? $product->name : ($oldByPid[$pid]['name'] ?? "Producto #{$pid}");
+                            if (!isset($oldByPid[$pid])) {
+                                $changes[] = "AGREGÓ: {$prodName} (Cant: {$newQty})";
+                            } elseif (abs($oldByPid[$pid]['qty'] - $newQty) > 0.0001) {
+                                $changes[] = "CAMBIÓ: {$prodName} ({$oldByPid[$pid]['qty']} -> {$newQty})";
+                            }
+                        }
+
+                        // Restore any reserved variable product items before replacing details
+                        foreach ($oldDetails as $oldDetail) {
+                            if (!empty($oldDetail->metadata)) {
+                                $meta = json_decode($oldDetail->metadata, true);
+                                if (isset($meta['product_item_id'])) {
+                                    $pi = \App\Models\ProductItem::find($meta['product_item_id']);
+                                    if ($pi && $pi->status === 'reserved') {
+                                        $pi->status = 'available';
+                                        $pi->save();
+                                    }
+                                }
+                            }
+                        }
+
+                        $existingOrder->update([
+                            'status' => 'pending',
+                            'total' => (float) $vpsOrder['total'],
+                            'items' => count($vpsOrder['details'] ?? []),
+                            'notes' => $orderNotes,
+                        ]);
+
+                        $existingOrder->details()->delete();
+
+                        foreach ($vpsOrder['details'] ?? [] as $detail) {
+                            $product = Product::find($detail['product_id']);
+                            $regularPrice = $product ? (float) $product->price : (float) $detail['regular_price'];
+
+                            OrderDetail::create([
+                                'order_id' => $existingOrder->id,
+                                'product_id' => $detail['product_id'],
+                                'quantity' => (float) $detail['quantity'],
+                                'regular_price' => $regularPrice,
+                                'sale_price' => (float) $detail['sale_price'],
+                                'discount' => 0,
+                                'warehouse_id' => $config->default_warehouse_id ?? 1,
+                            ]);
+                        }
+
+                        OrderHistoryLog::create([
+                            'order_id' => $existingOrder->id,
+                            'user_id' => $assignedSellerId,
+                            'action' => 'updated_from_vps',
+                            'description' => count($changes) > 0
+                                ? implode(', ', $changes)
+                                : "Pedido reenviado desde Portal Web ({$vpsOrder['vps_order_number']}) sin cambios en productos.",
+                            'details' => [
+                                'source' => 'vps',
+                                'actor_name' => "Cliente: {$customerName} (Portal Web)",
+                                'vps_order_id' => $vpsOrder['id'],
+                                'vps_order_number' => $vpsOrder['vps_order_number'],
+                                'changes' => $changes,
+                                'items_count' => count($vpsOrder['details'] ?? []),
+                                'total' => (float) $vpsOrder['total'],
+                            ],
+                        ]);
+
+                        $posOrderNumber = $existingOrder->order_number;
+                    } else {
+                        // Correlative Order Sequence for brand-new web orders
+                        $config->order_sequence += 1;
+                        $config->save();
+                        $posOrderNumber = 'P' . str_pad($config->order_sequence, 8, '0', STR_PAD_LEFT);
+
+                        $localOrder = Order::create([
+                            'order_number' => $posOrderNumber,
+                            'customer_id' => $vpsOrder['customer_id'],
+                            'user_id' => $assignedSellerId,
+                            'status' => 'pending', // Pending for office review
+                            'total' => (float) $vpsOrder['total'],
+                            'items' => count($vpsOrder['details'] ?? []),
+                            'notes' => $orderNotes,
+                            'discount' => 0,
+                        ]);
+
+                        $initialItems = [];
+                        foreach ($vpsOrder['details'] ?? [] as $detail) {
+                            $product = Product::find($detail['product_id']);
+                            $regularPrice = $product ? (float) $product->price : (float) $detail['regular_price'];
+                            $prodName = $product ? $product->name : "Producto #{$detail['product_id']}";
+                            $qty = (float) $detail['quantity'];
+
+                            OrderDetail::create([
+                                'order_id' => $localOrder->id,
+                                'product_id' => $detail['product_id'],
+                                'quantity' => $qty,
+                                'regular_price' => $regularPrice,
+                                'sale_price' => (float) $detail['sale_price'],
+                                'discount' => 0,
+                                'warehouse_id' => $config->default_warehouse_id ?? 1,
+                            ]);
+
+                            $initialItems[] = "AGREGÓ: {$prodName} (Cant: {$qty})";
+                        }
+
+                        OrderHistoryLog::create([
+                            'order_id' => $localOrder->id,
+                            'user_id' => $assignedSellerId,
+                            'action' => 'created_from_vps',
+                            'description' => "Pedido {$vpsOrder['vps_order_number']} enviado desde Portal Web"
+                                . (count($initialItems) > 0 ? ': ' . implode(', ', $initialItems) : '.'),
+                            'details' => [
+                                'source' => 'vps',
+                                'actor_name' => "Cliente: {$customerName} (Portal Web)",
+                                'vps_order_id' => $vpsOrder['id'],
+                                'vps_order_number' => $vpsOrder['vps_order_number'],
+                                'items_count' => count($vpsOrder['details'] ?? []),
+                                'total' => (float) $vpsOrder['total'],
+                            ],
+                        ]);
+                    }
 
                     DB::commit();
 
@@ -278,7 +400,7 @@ class VpsSyncService
                     ]);
 
                     $ingestedCount++;
-                    Log::info("VPS Sync: Orden {$vpsOrder['vps_order_number']} descargada con éxito como {$posOrderNumber}");
+                    Log::info("VPS Sync: Orden {$vpsOrder['vps_order_number']} sincronizada en POS como {$posOrderNumber}");
                 } catch (\Exception $e) {
                     DB::rollBack();
                     Log::error("Error procesando orden VPS ID {$vpsOrder['id']}: " . $e->getMessage());

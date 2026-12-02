@@ -5804,6 +5804,7 @@ class Sales extends Component
             DB::beginTransaction();
 
             $order = Order::findOrFail($orderId);
+            $previousStatus = $order->status;
             if ($status == 'deleted') {
 
                 $order->update([
@@ -5826,6 +5827,17 @@ class Sales extends Component
                     }
                 }
 
+                \App\Models\OrderHistoryLog::create([
+                    'order_id' => $order->id,
+                    'user_id' => auth()->id() ?? $order->user_id,
+                    'action' => 'deleted',
+                    'description' => 'Orden eliminada desde oficina POS.',
+                    'details' => [
+                        'from_status' => $previousStatus,
+                        'to_status' => 'deleted',
+                    ],
+                ]);
+
                 $msg = 'eliminada';
             }
             if ($status == 'processed') {
@@ -5833,6 +5845,18 @@ class Sales extends Component
                 $order->update([
                     'status' => $status,
                 ]);
+
+                \App\Models\OrderHistoryLog::create([
+                    'order_id' => $order->id,
+                    'user_id' => auth()->id() ?? $order->user_id,
+                    'action' => 'processed',
+                    'description' => 'Orden marcada como procesada / facturada en oficina POS.',
+                    'details' => [
+                        'from_status' => $previousStatus,
+                        'to_status' => 'processed',
+                    ],
+                ]);
+
                 $msg = 'procesada';
             }
 
