@@ -1,3 +1,14 @@
+## [1.10.483] - 2026-12-02
+
+### Added & Fixed (Auditoría Completa de Pedidos Web y Reenvío Sin Duplicados)
+- **Actualización Sin Duplicados al Editar Pedidos Web (`VpsSyncService::pullPendingOrders`)**:
+  - Cuando un cliente modifica un pedido devuelto a borrador desde el portal web y lo reenvía, el POS busca la orden existente por `pos_order_number` o por etiqueta `[ORD-VPS-...]` en lugar de crear una orden duplicada.
+  - Restaura existencias reservadas previas si aplican, actualiza totales y detalles sobre la misma orden, y registra en `OrderHistoryLog` el detalle exacto de cada cambio (`AGREGÓ / QUITÓ / CAMBIÓ`) atribuyendo al cliente como actor en Portal Web.
+  - En pedidos web nuevos (`created_from_vps`), ahora incluye la lista inicial de productos solicitados y el nombre del cliente.
+- **Trazabilidad Completa en Oficina (`Sales.php` & `order-history.blade.php`)**:
+  - `UpdateStatusOrder` registra en `OrderHistoryLog` quién y cuándo marca una orden como `processed` (Procesada / Facturada) o `deleted` (Eliminada).
+  - Modal *Historial y Auditoría de la Orden* actualizado con etiquetas claras en español para `Pedido desde Portal Web`, `Modificada por Cliente (Portal Web)` y `Orden Modificada`, mostrando el actor correspondiente y contador de productos.
+
 ## [1.10.482] - 2026-12-01
 
 ### Added & Fixed (Sincronización de Estado Facturado y Cancelado con Portal Web)
