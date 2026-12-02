@@ -86,23 +86,25 @@ class Kernel extends ConsoleKernel
             ->dailyAt($treasuryCutoffHour)
             ->runInBackground();
 
-        // Sincronización continua de pedidos pendientes con VPS
-        $schedule->command('vps:sync --pull-orders')
-            ->everyMinute()
-            ->withoutOverlapping()
-            ->runInBackground();
+        if (\App\Services\VpsSyncService::isEnabled()) {
+            // Sincronización continua de pedidos pendientes con VPS
+            $schedule->command('vps:sync --pull-orders')
+                ->everyMinute()
+                ->withoutOverlapping()
+                ->runInBackground();
 
-        // Precios, productos, clientes (listas de precio) y administradores hacia la web
-        $schedule->command('vps:sync --push-catalog --push-customers --push-admins')
-            ->everyFiveMinutes()
-            ->withoutOverlapping()
-            ->runInBackground();
+            // Precios, productos, clientes (listas de precio) y administradores hacia la web
+            $schedule->command('vps:sync --push-catalog --push-customers --push-admins')
+                ->everyFiveMinutes()
+                ->withoutOverlapping()
+                ->runInBackground();
 
-        // Fotos nuevas o modificadas (solo sube las que cambiaron)
-        $schedule->command('vps:sync --push-images')
-            ->everyTenMinutes()
-            ->withoutOverlapping()
-            ->runInBackground();
+            // Fotos nuevas o modificadas (solo sube las que cambiaron)
+            $schedule->command('vps:sync --push-images')
+                ->everyTenMinutes()
+                ->withoutOverlapping()
+                ->runInBackground();
+        }
     }
 
     /**

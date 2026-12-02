@@ -19,8 +19,21 @@ class VpsSyncService
 
     public function __construct()
     {
-        $this->baseUrl = rtrim(env('VPS_SYNC_URL', 'https://pedidos.plasticosmyf.com'), '/');
-        $this->token = env('VPS_SYNC_TOKEN', '');
+        $this->baseUrl = rtrim((string) (config('services.vps_sync.url') ?: env('VPS_SYNC_URL', '')), '/');
+        $this->token = (string) (config('services.vps_sync.token') ?: env('VPS_SYNC_TOKEN', ''));
+    }
+
+    public static function isEnabled(): bool
+    {
+        $url = trim((string) (config('services.vps_sync.url') ?: env('VPS_SYNC_URL', '')));
+        $token = trim((string) (config('services.vps_sync.token') ?: env('VPS_SYNC_TOKEN', '')));
+
+        return $url !== '' && $token !== '';
+    }
+
+    public function isConfigured(): bool
+    {
+        return !empty($this->baseUrl) && !empty($this->token);
     }
 
     /**
@@ -28,8 +41,8 @@ class VpsSyncService
      */
     public function pushCatalog(): array
     {
-        if (empty($this->token)) {
-            return ['success' => false, 'message' => 'VPS_SYNC_TOKEN no está configurado en .env'];
+        if (!$this->isConfigured()) {
+            return ['success' => false, 'message' => 'Sincronización con portal web no configurada (VPS_SYNC_URL / VPS_SYNC_TOKEN).'];
         }
 
         $products = Product::with(['category', 'images'])
@@ -64,8 +77,8 @@ class VpsSyncService
      */
     public function pushCustomers(): array
     {
-        if (empty($this->token)) {
-            return ['success' => false, 'message' => 'VPS_SYNC_TOKEN no está configurado en .env'];
+        if (!$this->isConfigured()) {
+            return ['success' => false, 'message' => 'Sincronización con portal web no configurada (VPS_SYNC_URL / VPS_SYNC_TOKEN).'];
         }
 
         // Only send customers that can log in (have password) or all customers
@@ -155,8 +168,8 @@ class VpsSyncService
      */
     public function pushAdmins(): array
     {
-        if (empty($this->token)) {
-            return ['success' => false, 'message' => 'VPS_SYNC_TOKEN no está configurado en .env'];
+        if (!$this->isConfigured()) {
+            return ['success' => false, 'message' => 'Sincronización con portal web no configurada (VPS_SYNC_URL / VPS_SYNC_TOKEN).'];
         }
 
         $admins = \App\Models\User::where('status', 'Active')
@@ -198,8 +211,8 @@ class VpsSyncService
      */
     public function pullPendingOrders(): array
     {
-        if (empty($this->token)) {
-            return ['success' => false, 'message' => 'VPS_SYNC_TOKEN no está configurado en .env'];
+        if (!$this->isConfigured()) {
+            return ['success' => false, 'message' => 'Sincronización con portal web no configurada (VPS_SYNC_URL / VPS_SYNC_TOKEN).'];
         }
 
         try {
@@ -419,7 +432,7 @@ class VpsSyncService
      */
     public function getEditRequestedOrders(): array
     {
-        if (empty($this->token)) {
+        if (!$this->isConfigured()) {
             return [];
         }
 
@@ -444,8 +457,8 @@ class VpsSyncService
      */
     public function notifyOrderRevertedToDraft(Order $order): array
     {
-        if (empty($this->token)) {
-            return ['success' => false, 'message' => 'Token no configurado'];
+        if (!$this->isConfigured()) {
+            return ['success' => false, 'message' => 'Sincronización con portal web no configurada (VPS_SYNC_URL / VPS_SYNC_TOKEN).'];
         }
 
         // Extract ORD-VPS number from notes if present
@@ -481,8 +494,8 @@ class VpsSyncService
      */
     public function notifyOrderStatus(Order $order, string $status, ?string $invoiceNumber = null, ?string $reason = null): array
     {
-        if (empty($this->token)) {
-            return ['success' => false, 'message' => 'VPS_SYNC_TOKEN no está configurado en .env'];
+        if (!$this->isConfigured()) {
+            return ['success' => false, 'message' => 'Sincronización con portal web no configurada (VPS_SYNC_URL / VPS_SYNC_TOKEN).'];
         }
 
         if (!preg_match('/(ORD-VPS-[A-Z0-9\-]+)/', (string) $order->notes, $matches)) {
@@ -521,8 +534,8 @@ class VpsSyncService
      */
     public function uploadProductImage(string $filePath, ?string $filename = null): array
     {
-        if (empty($this->token)) {
-            return ['success' => false, 'message' => 'VPS_SYNC_TOKEN no está configurado en .env'];
+        if (!$this->isConfigured()) {
+            return ['success' => false, 'message' => 'Sincronización con portal web no configurada (VPS_SYNC_URL / VPS_SYNC_TOKEN).'];
         }
 
         if (!file_exists($filePath)) {
@@ -559,8 +572,8 @@ class VpsSyncService
      */
     public function pushProductImages(): array
     {
-        if (empty($this->token)) {
-            return ['success' => false, 'message' => 'VPS_SYNC_TOKEN no está configurado en .env'];
+        if (!$this->isConfigured()) {
+            return ['success' => false, 'message' => 'Sincronización con portal web no configurada (VPS_SYNC_URL / VPS_SYNC_TOKEN).'];
         }
 
         $products = Product::where('status', 'available')
@@ -624,8 +637,8 @@ class VpsSyncService
      */
     public function pushSingleCustomer(Customer $customer): array
     {
-        if (empty($this->token)) {
-            return ['success' => false, 'message' => 'VPS_SYNC_TOKEN no está configurado en .env'];
+        if (!$this->isConfigured()) {
+            return ['success' => false, 'message' => 'Sincronización con portal web no configurada (VPS_SYNC_URL / VPS_SYNC_TOKEN).'];
         }
 
         $customer->load(['latestCustomerConfig', 'dispatchRoute']);
@@ -656,8 +669,8 @@ class VpsSyncService
      */
     public function pushCustomersByIds(array $customerIds): array
     {
-        if (empty($this->token)) {
-            return ['success' => false, 'message' => 'VPS_SYNC_TOKEN no está configurado en .env'];
+        if (!$this->isConfigured()) {
+            return ['success' => false, 'message' => 'Sincronización con portal web no configurada (VPS_SYNC_URL / VPS_SYNC_TOKEN).'];
         }
 
         if (empty($customerIds)) {
@@ -700,8 +713,8 @@ class VpsSyncService
      */
     public function pushSingleProduct(Product $product, bool $includeImage = true): array
     {
-        if (empty($this->token)) {
-            return ['success' => false, 'message' => 'VPS_SYNC_TOKEN no está configurado en .env'];
+        if (!$this->isConfigured()) {
+            return ['success' => false, 'message' => 'Sincronización con portal web no configurada (VPS_SYNC_URL / VPS_SYNC_TOKEN).'];
         }
 
         $product->load(['category', 'images']);

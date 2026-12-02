@@ -2213,14 +2213,16 @@ class Sales extends Component
             $this->dispatch('noty', msg: 'ORDEN #' . $order->order_number . ' DEVUELTA A BORRADOR');
 
             // Notify VPS portal if this is a web order
-            try {
-                $syncService = app(\App\Services\VpsSyncService::class);
-                $syncRes = $syncService->notifyOrderRevertedToDraft($order);
-                if ($syncRes['success'] ?? false) {
-                    $this->dispatch('noty', msg: 'PEDIDO HABILITADO PARA EDICIÓN EN EL PORTAL WEB');
+            if (\App\Services\VpsSyncService::isEnabled()) {
+                try {
+                    $syncService = app(\App\Services\VpsSyncService::class);
+                    $syncRes = $syncService->notifyOrderRevertedToDraft($order);
+                    if ($syncRes['success'] ?? false) {
+                        $this->dispatch('noty', msg: 'PEDIDO HABILITADO PARA EDICIÓN EN EL PORTAL WEB');
+                    }
+                } catch (\Exception $syncEx) {
+                    Log::warning("Could not sync revertToDraft to VPS: " . $syncEx->getMessage());
                 }
-            } catch (\Exception $syncEx) {
-                Log::warning("Could not sync revertToDraft to VPS: " . $syncEx->getMessage());
             }
             
         } catch (\Exception $e) {
@@ -2232,13 +2234,18 @@ class Sales extends Component
 
     public function updatedShowProcessOrderModal($value)
     {
-        if ($value) {
+        if ($value && \App\Services\VpsSyncService::isEnabled()) {
             $this->syncVpsOrders(silent: true);
         }
     }
 
     public function syncVpsOrders($silent = false)
     {
+        if (!\App\Services\VpsSyncService::isEnabled()) {
+            $this->webEditRequests = [];
+            return;
+        }
+
         try {
             $syncService = app(\App\Services\VpsSyncService::class);
             $res = $syncService->pullPendingOrders();

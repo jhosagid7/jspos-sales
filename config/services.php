@@ -31,4 +31,9 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+    'vps_sync' => [
+        'url' => env('VPS_SYNC_URL', ''),
+        'token' => env('VPS_SYNC_TOKEN', ''),
+    ],
+
 ];

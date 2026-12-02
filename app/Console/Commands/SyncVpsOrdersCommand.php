@@ -22,6 +22,11 @@ class SyncVpsOrdersCommand extends Command
      */
     public function handle(VpsSyncService $syncService): int
     {
+        if (!$syncService->isConfigured()) {
+            $this->line("Sincronización con portal web desactivada (VPS_SYNC_URL / VPS_SYNC_TOKEN no configurados).");
+            return 0;
+        }
+
         $this->info("Iniciando sincronización con VPS...");
 
         $pushCatalog = $this->option('push-catalog');

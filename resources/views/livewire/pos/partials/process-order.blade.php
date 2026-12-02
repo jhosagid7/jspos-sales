@@ -4,14 +4,16 @@
             <div class="modal-content">
                 <div class="modal-header bg-primary d-flex align-items-center">
                     <h5 class="modal-title mb-0">Procesar Ordenes</h5>
-                    <button wire:click="syncVpsOrders" wire:loading.attr="disabled" class="btn btn-sm btn-warning font-weight-bold ml-auto mr-3 shadow-sm" type="button" title="Consultar pedidos nuevos de la web">
-                        <span wire:loading.remove wire:target="syncVpsOrders">🔄 Sincronizar Pedidos Web</span>
-                        <span wire:loading wire:target="syncVpsOrders">⏳ Sincronizando...</span>
-                    </button>
-                    <button class="py-0 btn-close" type="button" data-dismiss="modal" aria-label="Close" onclick="$('#modalProcessOrder').modal('hide')"></button>
+                    @if(\App\Services\VpsSyncService::isEnabled())
+                        <button wire:click="syncVpsOrders" wire:loading.attr="disabled" class="btn btn-sm btn-warning font-weight-bold ml-auto mr-3 shadow-sm" type="button" title="Consultar pedidos nuevos de la web">
+                            <span wire:loading.remove wire:target="syncVpsOrders">🔄 Sincronizar Pedidos Web</span>
+                            <span wire:loading wire:target="syncVpsOrders">⏳ Sincronizando...</span>
+                        </button>
+                    @endif
+                    <button class="py-0 btn-close {{ \App\Services\VpsSyncService::isEnabled() ? '' : 'ml-auto' }}" type="button" data-dismiss="modal" aria-label="Close" onclick="$('#modalProcessOrder').modal('hide')"></button>
                 </div>
                 <div class="modal-body">
-                    @if(!empty($webEditRequests))
+                    @if(\App\Services\VpsSyncService::isEnabled() && !empty($webEditRequests))
                         <div class="alert alert-warning py-2 px-3 mb-3 d-flex align-items-center justify-content-between shadow-sm" style="border-left: 5px solid #ff9800; background-color: #fff3cd;">
                             <div>
                                 <i class="fas fa-exclamation-triangle text-warning mr-2"></i>
