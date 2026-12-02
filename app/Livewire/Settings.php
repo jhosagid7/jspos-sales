@@ -356,6 +356,8 @@ class Settings extends Component
         }
 
 
+        $reservationSwitchChanged = $currentConfig && ((bool) $this->checkStockReservation !== (bool) $currentConfig->check_stock_reservation);
+
         try {
             // Process backup emails
             $backupEmailsArray = array_filter(array_map('trim', explode(',', $this->backupEmails)));
@@ -463,6 +465,14 @@ class Settings extends Component
 
             \App\Services\TerminologyService::clearCache();
             \App\Services\ConfigurationService::clearCache();
+
+            if ($reservationSwitchChanged && \App\Services\VpsSyncService::isEnabled()) {
+                try {
+                    app(\App\Services\VpsSyncService::class)->pushCatalog();
+                } catch (\Throwable $e) {
+                    \Log::warning("Could not sync check_stock_reservation switch change to VPS: " . $e->getMessage());
+                }
+            }
 
             // Save Global Settings for Credit:
             // Need to update specifically because updateOrCreate might not trigger if I missed adding them to $data array above.

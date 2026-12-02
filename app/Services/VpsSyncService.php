@@ -45,9 +45,11 @@ class VpsSyncService
             return ['success' => false, 'message' => 'Sincronización con portal web no configurada (VPS_SYNC_URL / VPS_SYNC_TOKEN).'];
         }
 
+        $ctx = $this->resolveStockReservationContext();
+
         $products = Product::with(['category', 'images'])
             ->get()
-            ->map(fn ($p) => $this->formatProductPayload($p))
+            ->map(fn ($p) => $this->formatProductPayload($p, $ctx['check_stock_reservation'], $ctx['reserved']))
             ->toArray();
 
         try {
@@ -56,6 +58,7 @@ class VpsSyncService
                 'Accept' => 'application/json',
             ])->timeout(60)->post("{$this->baseUrl}/api/sync/catalog", [
                 'full' => true,
+                'check_stock_reservation' => $ctx['check_stock_reservation'],
                 'products' => $products,
             ]);
 
@@ -109,10 +112,52 @@ class VpsSyncService
     }
 
     /**
+     * Resolve POS order reservation switch and total reserved units per product
+     */
+    protected function resolveStockReservationContext(?array $productIds = null): array
+    {
+        $config = Configuration::first();
+        $checkReservation = (bool) ($config->check_stock_reservation ?? false);
+        $reservedByProduct = [];
+
+        if ($checkReservation) {
+            $query = OrderDetail::query()
+                ->whereHas('order', function ($q) {
+                    $q->whereNotIn('status', ['paid', 'returned', 'cancelled', 'annulled', 'processed', 'deleted']);
+                });
+
+            if ($productIds !== null) {
+                if (empty($productIds)) {
+                    return ['check_stock_reservation' => true, 'reserved' => []];
+                }
+                $query->whereIn('product_id', $productIds);
+            }
+
+            $reservedByProduct = $query
+                ->selectRaw('product_id, SUM(quantity) as reserved_qty')
+                ->groupBy('product_id')
+                ->pluck('reserved_qty', 'product_id')
+                ->map(fn ($v) => (float) $v)
+                ->all();
+        }
+
+        return [
+            'check_stock_reservation' => $checkReservation,
+            'reserved' => $reservedByProduct,
+        ];
+    }
+
+    /**
      * Format a product record for the sync payload
      */
-    protected function formatProductPayload(Product $p): array
+    protected function formatProductPayload(Product $p, bool $checkReservation = false, array $reservedByProduct = []): array
     {
+        $managesStock = (bool) ($p->manage_stock ?? true) && (($p->type ?? 'physical') !== 'service');
+        $physicalStock = (float) $p->stock_qty;
+        $effectiveStock = ($managesStock && $checkReservation)
+            ? max(0.0, $physicalStock - (float) ($reservedByProduct[$p->id] ?? 0.0))
+            : $physicalStock;
+
         return [
             'id' => $p->id,
             'sku' => $p->sku,
@@ -120,7 +165,8 @@ class VpsSyncService
             'price' => (float) $p->price,
             'freight_type' => $p->freight_type ?? 'none',
             'freight_value' => (float) ($p->freight_value ?? 0),
-            'stock_qty' => (float) $p->stock_qty,
+            'stock_qty' => $effectiveStock,
+            'manage_stock' => $managesStock,
             'photo' => $p->photo,
             'category_name' => $p->category ? $p->category->name : null,
             'status' => $p->status,
@@ -229,8 +275,11 @@ class VpsSyncService
             $data = $response->json();
             $pendingOrders = $data['orders'] ?? [];
             $ingestedCount = 0;
+            $affectedProductIds = [];
 
             foreach ($pendingOrders as $vpsOrder) {
+                $orderProductIds = collect($vpsOrder['details'] ?? [])->pluck('product_id')->all();
+
                 DB::beginTransaction();
                 try {
                     $customer = Customer::find($vpsOrder['customer_id']);
@@ -259,6 +308,7 @@ class VpsSyncService
 
                     if ($existingOrder) {
                         $oldDetails = OrderDetail::with('product')->where('order_id', $existingOrder->id)->get();
+                        $orderProductIds = array_merge($orderProductIds, $oldDetails->pluck('product_id')->all());
                         $oldByPid = [];
                         foreach ($oldDetails as $od) {
                             $pid = $od->product_id;
@@ -412,11 +462,20 @@ class VpsSyncService
                         'pos_order_number' => $posOrderNumber,
                     ]);
 
+                    $affectedProductIds = array_merge($affectedProductIds, $orderProductIds);
                     $ingestedCount++;
                     Log::info("VPS Sync: Orden {$vpsOrder['vps_order_number']} sincronizada en POS como {$posOrderNumber}");
                 } catch (\Exception $e) {
                     DB::rollBack();
                     Log::error("Error procesando orden VPS ID {$vpsOrder['id']}: " . $e->getMessage());
+                }
+            }
+
+            if (!empty($affectedProductIds)) {
+                try {
+                    $this->pushProductsByIds($affectedProductIds);
+                } catch (\Throwable $e) {
+                    Log::warning("VPS Sync PushProductsAfterPull Warning: " . $e->getMessage());
                 }
             }
 
@@ -718,13 +777,15 @@ class VpsSyncService
         }
 
         $product->load(['category', 'images']);
+        $ctx = $this->resolveStockReservationContext([$product->id]);
 
         try {
             $response = Http::withHeaders([
                 'X-Sync-Token' => $this->token,
                 'Accept' => 'application/json',
             ])->connectTimeout(3)->timeout(5)->post("{$this->baseUrl}/api/sync/catalog", [
-                'products' => [$this->formatProductPayload($product)],
+                'check_stock_reservation' => $ctx['check_stock_reservation'],
+                'products' => [$this->formatProductPayload($product, $ctx['check_stock_reservation'], $ctx['reserved'])],
             ]);
 
             if ($response->successful()) {
@@ -758,6 +819,54 @@ class VpsSyncService
             return ['success' => true, 'count' => 1, 'data' => $response->json()];
         } catch (\Exception $e) {
             Log::warning("VPS Instant Sync Exception Product #{$product->id}: " . $e->getMessage());
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Instantly sync a specific subset of products by IDs (without full=true)
+     */
+    public function pushProductsByIds(array $productIds): array
+    {
+        if (!$this->isConfigured()) {
+            return ['success' => false, 'message' => 'Sincronización con portal web no configurada (VPS_SYNC_URL / VPS_SYNC_TOKEN).'];
+        }
+
+        $ids = array_values(array_unique(array_filter(array_map('intval', $productIds))));
+        if (empty($ids)) {
+            return ['success' => true, 'count' => 0];
+        }
+
+        $ctx = $this->resolveStockReservationContext($ids);
+
+        $products = Product::whereIn('id', $ids)
+            ->with(['category', 'images'])
+            ->get()
+            ->map(fn ($p) => $this->formatProductPayload($p, $ctx['check_stock_reservation'], $ctx['reserved']))
+            ->toArray();
+
+        if (empty($products)) {
+            return ['success' => true, 'count' => 0];
+        }
+
+        try {
+            $response = Http::withHeaders([
+                'X-Sync-Token' => $this->token,
+                'Accept' => 'application/json',
+            ])->connectTimeout(3)->timeout(5)->post("{$this->baseUrl}/api/sync/catalog", [
+                'check_stock_reservation' => $ctx['check_stock_reservation'],
+                'products' => $products,
+            ]);
+
+            if ($response->successful()) {
+                Log::info("VPS Instant Sync: " . count($products) . " producto(s) actualizados.");
+                return ['success' => true, 'count' => count($products), 'data' => $response->json()];
+            }
+
+            Log::warning("VPS Instant Sync Warning ProductsByIds: " . $response->body());
+            return ['success' => false, 'message' => $response->body()];
+        } catch (\Exception $e) {
+            Log::warning("VPS Instant Sync Exception ProductsByIds: " . $e->getMessage());
             return ['success' => false, 'message' => $e->getMessage()];
         }
     }

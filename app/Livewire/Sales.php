@@ -5360,6 +5360,17 @@ class Sales extends Component
                 }
             }
 
+            if (\App\Services\VpsSyncService::isEnabled()) {
+                try {
+                    $saleProductIds = $sale->details()->pluck('product_id')->all();
+                    if (!empty($saleProductIds)) {
+                        app(\App\Services\VpsSyncService::class)->pushProductsByIds($saleProductIds);
+                    }
+                } catch (\Throwable $e) {
+                    Log::warning("Could not sync sold product stock to VPS: " . $e->getMessage());
+                }
+            }
+
             // Verificar si el abono inicial liquida la venta por completo (por ejemplo, crédito con inicial del 100%)
             $sale->checkSettlement();
 
@@ -5504,6 +5515,8 @@ class Sales extends Component
                 ];
             }
 
+            $syncedOrderProductIds = [];
+
             if ($this->order_id) {
                 // Actualiza la orden existente
                 $order = Order::find($this->order_id);
@@ -5536,6 +5549,7 @@ class Sales extends Component
                     
                     // Load old state for diff calculation
                     $oldDetails = OrderDetail::with('product')->where('order_id', $order->id)->get();
+                    $syncedOrderProductIds = array_merge($syncedOrderProductIds, $oldDetails->pluck('product_id')->all());
                     $cart = !empty($this->cart) ? collect($this->cart) : collect(session("cart", []));
                     
                     $changes = [];
@@ -5693,6 +5707,18 @@ class Sales extends Component
             }
 
             DB::commit();
+
+            if (\App\Services\VpsSyncService::isEnabled()) {
+                try {
+                    $cartForSync = !empty($this->cart) ? collect($this->cart) : collect(session("cart", []));
+                    $syncedOrderProductIds = array_merge($syncedOrderProductIds, $cartForSync->pluck('pid')->all());
+                    if (!empty($syncedOrderProductIds)) {
+                        app(\App\Services\VpsSyncService::class)->pushProductsByIds($syncedOrderProductIds);
+                    }
+                } catch (\Throwable $e) {
+                    Log::warning("Could not sync order stock update to VPS: " . $e->getMessage());
+                }
+            }
 
             $this->dispatch('noty', msg: 'ORDEN GUARDADA CON ÉXITO');
 
@@ -5926,6 +5952,17 @@ class Sales extends Component
                     );
                 } catch (\Throwable $e) {
                     Log::warning("Could not sync processed order status to VPS: " . $e->getMessage());
+                }
+            }
+
+            if (in_array($status, ['deleted', 'processed'], true) && \App\Services\VpsSyncService::isEnabled()) {
+                try {
+                    $orderProductIds = $order->details()->pluck('product_id')->all();
+                    if (!empty($orderProductIds)) {
+                        app(\App\Services\VpsSyncService::class)->pushProductsByIds($orderProductIds);
+                    }
+                } catch (\Throwable $e) {
+                    Log::warning("Could not sync order status stock update to VPS: " . $e->getMessage());
                 }
             }
 
