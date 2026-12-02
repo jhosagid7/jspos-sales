@@ -2239,6 +2239,41 @@ class Sales extends Component
         }
     }
 
+    public function openProcessOrderModal()
+    {
+        $this->showProcessOrderModal = true;
+        $this->searchOrder = '';
+        $this->resetPage();
+
+        if (\App\Services\VpsSyncService::isEnabled()) {
+            $this->syncVpsOrders(silent: true);
+        }
+    }
+
+    public function searchOrders()
+    {
+        $this->showProcessOrderModal = true;
+        $this->resetPage();
+    }
+
+    public function updatedSearchOrder()
+    {
+        $this->showProcessOrderModal = true;
+        $this->resetPage();
+    }
+
+    public function updatedSearchSeller()
+    {
+        $this->showProcessOrderModal = true;
+        $this->resetPage();
+    }
+
+    public function updatedSearchDriver()
+    {
+        $this->showProcessOrderModal = true;
+        $this->resetPage();
+    }
+
     public function syncVpsOrders($silent = false)
     {
         if (!\App\Services\VpsSyncService::isEnabled()) {

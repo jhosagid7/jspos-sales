@@ -25,7 +25,7 @@
                     @endif
                     <div class="faq-form row g-2">
                             <div class="col-md-4">
-                                <input wire:model.defer="searchOrder" wire:keydown.enter.prevent="getOrdersWithDetails"
+                                <input wire:model.live.debounce.350ms="searchOrder" wire:keydown.enter.prevent="searchOrders"
                                     class="form-control form-control-lg" type="text"
                                     placeholder="Buscar por cliente, folio o vendedor..."
                                     id="inputprocessOrderSearch" style="background-color: beige">
@@ -136,7 +136,7 @@
                              </div>
                          </div>
 
-                        <div class="mt-3 table-responsive" style="overflow-x: auto; width: 100%; -webkit-overflow-scrolling: touch;">
+                        <div class="mt-3 table-responsive" style="overflow-x: auto; width: 100%; min-height: 260px; -webkit-overflow-scrolling: touch;">
                             <table class="table table-sm table-hover table-bordered table-mobile-details" id="tblSalesRpt" style="font-size: 0.82rem; white-space: nowrap;">
                                 <thead class="thead-primary">
                                     <tr class="text-center">
@@ -172,7 +172,7 @@
                                                 }
                                             }
                                         @endphp
-                                        <tr class="text-center {{ $isEditRequested ? 'table-warning' : '' }}">
+                                        <tr wire:key="order-row-{{ $order->id }}" class="text-center {{ $isEditRequested ? 'table-warning' : '' }}">
                                             <td data-label="Folio">
                                                 <strong>{{ $order->order_number ?? $order->id }}</strong>
                                                 @if($isEditRequested)
@@ -274,7 +274,7 @@
                                         </tr>
                                     @empty
                                         <tr>
-                                            <td colspan="14" class="text-center">Sin Ordenes</td>
+                                            <td colspan="15" class="text-center">Sin Ordenes</td>
                                         </tr>
                                     @endforelse
                                 </tbody>
@@ -291,22 +291,49 @@
                     <button class="btn btn-secondary" type="button" data-dismiss="modal" onclick="$('#modalProcessOrder').modal('hide')">Cerrar</button>
                 </div>
             </div>
+        </div>
     </div>
     @include('livewire.pos.partials.order-detail')
     @include('livewire.pos.partials.order-detail-note')
     @include('livewire.pos.partials.order-history')
     <script>
         document.addEventListener('livewire:init', function() {
-            $('#modalProcessOrder').on('shown.bs.modal', function() {
-                @this.set('showProcessOrderModal', true);
-                setTimeout(() => {
-                    setFocus()
-                }, 700)
-            })
+            // Fix Bootstrap 4 dropdown auto-close on dynamically morphed Livewire rows
+            $(document).off('click.orderDropdown', '#modalProcessOrder [data-toggle="dropdown"]')
+                .on('click.orderDropdown', '#modalProcessOrder [data-toggle="dropdown"]', function(e) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    $(this).dropdown('toggle');
+                });
 
-            $('#modalProcessOrder').on('hidden.bs.modal', function() {
-                @this.set('showProcessOrderModal', false);
-            })
+            $('#modalProcessOrder').off('show.bs.modal.orderModal')
+                .on('show.bs.modal.orderModal', function(e) {
+                    if (e.target !== this) return;
+                    @this.call('openProcessOrderModal');
+                });
+
+            $('#modalProcessOrder').off('shown.bs.modal.orderModal')
+                .on('shown.bs.modal.orderModal', function(e) {
+                    if (e.target !== this) return;
+                    setTimeout(() => {
+                        setFocus()
+                    }, 200)
+                });
+
+            $('#modalProcessOrder').off('hidden.bs.modal.orderModal')
+                .on('hidden.bs.modal.orderModal', function(e) {
+                    if (e.target !== this) return;
+                    @this.set('showProcessOrderModal', false);
+                });
+
+            $('#modalOrderDetail, #modalOrderDetailNote, #modalOrderHistory')
+                .off('hidden.bs.modal.restoreOrderModal')
+                .on('hidden.bs.modal.restoreOrderModal', function(e) {
+                    if (e.target !== this) return;
+                    if ($('#modalProcessOrder').hasClass('show')) {
+                        $('body').addClass('modal-open');
+                    }
+                });
 
             Livewire.on('clear-search', event => {
                 setFocus()
@@ -314,8 +341,10 @@
         })
 
         function setFocus() {
-            document.getElementById('inputprocessOrderSearch').value = ''
-            document.getElementById('inputprocessOrderSearch').focus()
+            const input = document.getElementById('inputprocessOrderSearch');
+            if (input) {
+                input.focus();
+            }
         }
         document.addEventListener('show-detail', event => {
             $('#modalOrderDetail').modal('show')
