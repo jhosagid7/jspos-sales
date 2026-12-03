@@ -1,3 +1,13 @@
+## [1.10.487] - 2026-12-03
+
+### Added & Enhanced (Sincronización Bidireccional Automática con JSBolsas Pro)
+- **Aislamiento Limpio Multi-Cliente (`config/services.php`, `.env.example`, `BagCatalogSyncService::isEnabled`)**:
+  - Se eliminó la URL codificada fija y ahora la integración con JSBolsas Pro se activa exclusivamente cuando `BOLSAS_SYNC_URL` y `BOLSAS_SYNC_TOKEN` están configurados en `.env`.
+  - En instalaciones donde no está configurado, no se ejecutan peticiones HTTP, no se agendan tareas de cron ni se muestra el botón *Sincronizar JSBolsas* en Productos (`products.blade.php`).
+- **Sincronización Bidireccional de Identidad y Etiquetado (`BagCatalogSyncService.php`, `SyncBagsCatalogToCloud.php`, `Kernel.php`)**:
+  - **Oficina (`jspos-sales`) → Hub (`jsbolsas`) al instante (`Products.php`)**: Al crear, actualizar, eliminar o restaurar un producto de fábrica (`FABRICA BOLSA` / `BOLSAS` / etiqueta `M&F`), se envía de inmediato su identidad (`sku`, `pos_product_id`, `name`, `category`, `is_variable_quantity`, `is_active`) y `pos_reference_price` solo informativo, sin modificar costos, fórmulas ni precios calculados de fábrica.
+  - **Hub (`jsbolsas`) → Oficina (`jspos-sales`) automático cada 1 minuto (`Kernel.php`)**: Descarga productos nuevos o actualizados mediante cursor incremental con respaldo cada 5 minutos. Si el producto ya existe por `pos_product_id` o `SKU`, actualiza únicamente nombre y `is_variable_quantity` sin tocar precios, costos ni existencias; si es nuevo (Opción A), lo crea automáticamente en `BOLSAS` / `FABRICA BOLSA` con precio `0`, costo `0`, stock `0` y oculto en ventas (`show_in_sales = false`) hasta definir su precio en oficina.
+
 ## [1.10.486] - 2026-12-02
 
 ### Added & Enhanced (Disponibilidad Real y Stock Apartado en Órdenes para Portal Web)
