@@ -105,6 +105,20 @@ class Kernel extends ConsoleKernel
                 ->withoutOverlapping()
                 ->runInBackground();
         }
+
+        if (\App\Services\BagCatalogSyncService::isEnabled()) {
+            // Descarga incremental rápida de productos desde JSBolsas Pro (Hub VPS)
+            $schedule->command('bolsas:sync-catalog --pull')
+                ->everyMinute()
+                ->withoutOverlapping()
+                ->runInBackground();
+
+            // Reconciliación bidireccional periódica del catálogo de fábrica con JSBolsas Pro
+            $schedule->command('bolsas:sync-catalog --push --pull')
+                ->everyFiveMinutes()
+                ->withoutOverlapping()
+                ->runInBackground();
+        }
     }
 
     /**

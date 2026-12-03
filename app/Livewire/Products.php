@@ -465,10 +465,14 @@ class Products extends Component
             $this->resetErrorBag();
             $product = $this->form->store();
 
-            try {
-                app(\App\Services\VpsSyncService::class)->pushSingleProduct($product);
-            } catch (\Throwable $e) {
-                \Illuminate\Support\Facades\Log::warning("Instant product store VPS sync failed: " . $e->getMessage());
+            if ($product instanceof Product) {
+                try {
+                    app(\App\Services\VpsSyncService::class)->pushSingleProduct($product);
+                } catch (\Throwable $e) {
+                    \Illuminate\Support\Facades\Log::warning("Instant product store VPS sync failed: " . $e->getMessage());
+                }
+
+                $this->syncBolsasProductSafe($product, null, 'store');
             }
 
             $this->dispatch('noty', msg: 'PRODUCTO CREADO');
@@ -491,13 +495,15 @@ class Products extends Component
 
             $this->form->update();
 
-            try {
-                $updatedProduct = Product::find($this->form->product_id);
-                if ($updatedProduct) {
+            $updatedProduct = Product::find($this->form->product_id);
+            if ($updatedProduct) {
+                try {
                     app(\App\Services\VpsSyncService::class)->pushSingleProduct($updatedProduct);
+                } catch (\Throwable $e) {
+                    \Illuminate\Support\Facades\Log::warning("Instant product update VPS sync failed: " . $e->getMessage());
                 }
-            } catch (\Throwable $e) {
-                \Illuminate\Support\Facades\Log::warning("Instant product update VPS sync failed: " . $e->getMessage());
+
+                $this->syncBolsasProductSafe($updatedProduct, null, 'update');
             }
 
             $this->dispatch('noty', msg: 'PRODUCTO ACTUALIZADO');
@@ -539,6 +545,8 @@ class Products extends Component
                 // delete from db
                 $product->delete();
 
+                $this->syncBolsasProductSafe($product, false, 'delete');
+
                 $this->resetPage();
 
 
@@ -557,6 +565,8 @@ class Products extends Component
             $product = Product::withTrashed()->find($id);
             if ($product) {
                 $product->restore();
+                $this->syncBolsasProductSafe($product, true, 'restore');
+
                 $this->dispatch('noty', msg: 'PRODUCTO RESTAURADO CORRECTAMENTE');
             }
         } catch (\Exception $th) {
@@ -667,15 +677,25 @@ class Products extends Component
         }
     }
 
+    protected function syncBolsasProductSafe(Product $product, ?bool $isActiveOverride = null, string $action = 'sync'): void
+    {
+        try {
+            if (\App\Services\BagCatalogSyncService::isEnabled()) {
+                \App\Services\BagCatalogSyncService::pushSingleProduct($product, $isActiveOverride);
+            }
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning("Instant product {$action} JSBolsas sync failed: " . $e->getMessage());
+        }
+    }
+
     public function syncToJsBolsas()
     {
-        $config = \App\Models\Configuration::first();
-        if (!$config || !$config->show_sync_bags_button) {
-            $this->dispatch('noty', msg: 'La sincronización con JSBolsas Pro está desactivada en la configuración.', type: 'error');
+        if (!\App\Services\BagCatalogSyncService::isEnabled()) {
+            $this->dispatch('noty', msg: 'La sincronización con JSBolsas Pro no está configurada (BOLSAS_SYNC_URL / BOLSAS_SYNC_TOKEN).', type: 'error');
             return;
         }
 
-        $result = \App\Services\BagCatalogSyncService::syncAll();
+        $result = \App\Services\BagCatalogSyncService::syncBidirectional(true);
         $this->dispatch('noty', msg: $result['message'], type: $result['success'] ? 'success' : 'error');
     }
 }

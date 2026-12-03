@@ -36,4 +36,9 @@ return [
         'token' => env('VPS_SYNC_TOKEN', ''),
     ],
 
+    'bolsas_sync' => [
+        'url' => env('BOLSAS_SYNC_URL', ''),
+        'token' => env('BOLSAS_SYNC_TOKEN', ''),
+    ],
+
 ];
