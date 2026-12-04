@@ -1,3 +1,15 @@
+## [1.10.490] - 2026-12-04
+
+### Added & Enhanced (Fase 3 Portal Web: Captures Privados, Bancos y Pagos Web en Revisión)
+- **Switch por Cliente para Subir Pagos desde Portal Web (`can_upload_payments`)**:
+  - Nueva migración `2026_12_04_000001_add_can_upload_payments_to_customers_table.php` (apagado `false` por defecto) con switch en la ficha de Cliente (`Customers.php`, `form.blade.php`). Se sincroniza automáticamente al guardar (`VpsSyncService::pushSingleCustomer`).
+- **Sincronización Privada de Comprobantes / Captures (`VpsSyncService::pushPaymentReceipts`, `formatSaleForInvoiceSync`, `SyncVpsOrdersCommand --push-receipts`, `Kernel.php` cada 10 min)**:
+  - Incluye `receipt_path` en los abonos e iniciales de facturas (con backfill automático único al actualizar mediante `schema_version = 2`), y sube incrementalmente en lotes de hasta 80 archivos por corrida los captures de las facturas Opción 1 (créditos pendientes de cualquier antigüedad + facturas pagas/contado de últimos 12 meses + últimas 24h).
+- **Sincronización de Bancos, Monedas y Tasas (`VpsSyncService::pushPaymentMethods`, `--push-payment-methods`, `Kernel.php` cada 5 min)**:
+  - Envía los bancos activos (`state = true`), monedas y últimas tasas BCV y Binance hacia el portal web.
+- **Recepción de Pagos Web "En Revisión" (`VpsSyncService::pullPendingPayments`, `--pull-payments`, `Kernel.php` cada 1 min)**:
+  - Descarga únicamente pagos electrónicos con referencia y capture obligatorio (`bank`, `zelle`, `usdt` — rechaza `cash`/efectivo), los ingresa en `payments` con `status = 'pending'` (y `UsdtRecord` para USDT, sin crear `BankRecord` hasta aprobación administrativa para no alterar saldos reales) e inmediatamente actualiza la factura en el VPS.
+
 ## [1.10.489] - 2026-12-04
 
 ### Added & Enhanced (Fase 2 Portal Web: Sincronización de Vendedores y Pedidos de Vendedores)
