@@ -366,7 +366,8 @@ class Users extends Component
             }
 
             DB::commit();
-            
+            \App\Services\VpsSyncService::pushSellersSafe();
+
             $msg = $this->user->wasRecentlyCreated ? 'USUARIO CREADO CORRECTAMENTE' : 'DATOS ACTUALIZADOS';
             $this->dispatch('noty', msg: $msg);
             
@@ -417,6 +418,7 @@ class Users extends Component
         $this->assignRole($this->user->id, $this->getRoleId($this->user->profile));
         // Force update of model
         $this->user->save();
+        \App\Services\VpsSyncService::pushSellersSafe();
         $this->dispatch('noty', msg: 'ROL ASIGNADO CORRECTAMENTE');
     }
 
@@ -571,6 +573,7 @@ class Users extends Component
             ]);
 
             DB::commit();
+            \App\Services\VpsSyncService::pushSellersSafe();
         } catch (\Exception $th) {
             DB::rollBack();
             $this->dispatch('noty', msg: "Error al intentar actualizar el role $role del usuario \n {$th->getMessage()}");

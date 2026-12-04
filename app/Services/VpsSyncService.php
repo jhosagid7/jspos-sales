@@ -9,6 +9,7 @@ use App\Models\OrderHistoryLog;
 use App\Models\Product;
 use App\Models\Configuration;
 use App\Models\Sale;
+use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -255,6 +256,139 @@ class VpsSyncService
     }
 
     /**
+     * Send active and locked sellers (foreign, office & admins) to the VPS portal
+     */
+    public function pushSellers(): array
+    {
+        if (!$this->isConfigured()) {
+            return ['success' => false, 'message' => 'Sincronización con portal web no configurada (VPS_SYNC_URL / VPS_SYNC_TOKEN).'];
+        }
+
+        try {
+            $assignedSellerIds = Customer::whereNotNull('seller_id')
+                ->distinct()
+                ->pluck('seller_id')
+                ->all();
+
+            $users = User::with(['roles.permissions', 'sharedSellers'])
+                ->where(function ($q) use ($assignedSellerIds) {
+                    if (!empty($assignedSellerIds)) {
+                        $q->whereIn('id', $assignedSellerIds)->orWhere(function ($sub) {
+                            $this->applySellerRoleFilter($sub);
+                        });
+                    } else {
+                        $this->applySellerRoleFilter($q);
+                    }
+                })
+                ->get();
+
+            $sellers = $users
+                ->filter(fn ($u) => !empty(trim((string) $u->email)) && !empty($u->password))
+                ->map(function ($u) {
+                    try {
+                        $perms = $u->getAllPermissions()->pluck('name')->all();
+                    } catch (\Throwable $e) {
+                        $perms = [];
+                    }
+
+                    $roleNames = $u->roles->pluck('name')->map(fn ($r) => strtolower(trim((string) $r)))->all();
+                    $profileLower = strtolower(trim((string) ($u->profile ?? '')));
+
+                    $isAdmin = in_array($profileLower, ['admin', 'super admin', 'administrador'], true)
+                        || !empty(array_intersect($roleNames, ['admin', 'super admin', 'administrador']));
+
+                    $canViewAll = $isAdmin || in_array('customers.view_all', $perms, true);
+                    $sharedIds = array_values(array_unique(array_map('intval', $u->getSharedSellerIds())));
+                    $isActive = strtolower(trim((string) ($u->status ?? 'Active'))) === 'active';
+
+                    $rawDeadline = $u->getRawOriginal('order_deadline_at');
+                    $deadlineIso = null;
+                    if (!empty($rawDeadline)) {
+                        try {
+                            $deadlineIso = Carbon::parse($rawDeadline)->toIso8601String();
+                        } catch (\Throwable $e) {
+                            $deadlineIso = null;
+                        }
+                    }
+
+                    return [
+                        'id' => (int) $u->id,
+                        'name' => $u->name,
+                        'email' => strtolower(trim((string) $u->email)),
+                        'phone' => $u->phone,
+                        'password' => $u->password,
+                        'profile' => $u->profile,
+                        'is_active' => $isActive,
+                        'can_view_all_customers' => $canViewAll,
+                        'shared_seller_ids' => $sharedIds,
+                        'is_deadline_active' => (bool) ($u->is_deadline_active ?? false),
+                        'order_deadline_at' => $deadlineIso,
+                    ];
+                })
+                ->values()
+                ->all();
+
+            $response = Http::withHeaders([
+                'X-Sync-Token' => $this->token,
+                'Accept' => 'application/json',
+            ])->timeout(30)->post("{$this->baseUrl}/api/sync/sellers", [
+                'full' => true,
+                'sellers' => $sellers,
+            ]);
+
+            if ($response->successful()) {
+                Log::info("VPS Sync: Vendedores enviados con éxito (" . count($sellers) . " vendedores).");
+                return ['success' => true, 'count' => count($sellers), 'data' => $response->json()];
+            }
+
+            Log::error("VPS Sync Error Sellers: " . $response->body());
+            return ['success' => false, 'message' => $response->body()];
+        } catch (\Throwable $e) {
+            Log::error("VPS Sync Exception Sellers: " . $e->getMessage());
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+    }
+
+    public static function pushSellersSafe(): void
+    {
+        if (!self::isEnabled()) {
+            return;
+        }
+
+        try {
+            app(self::class)->pushSellers();
+        } catch (\Throwable $e) {
+            Log::warning("VPS Instant Sync Safe Sellers failed: " . $e->getMessage());
+        }
+    }
+
+    protected function applySellerRoleFilter($query): void
+    {
+        $profilesAndRoles = [
+            'Vendedor',
+            'vendedor',
+            'Vendedor Foraneo',
+            'Vendedor foraneo',
+            'Vendedor Oficina',
+            'Vendedor de Oficina',
+            'Admin',
+            'Super Admin',
+            'Administrador',
+            'Supervisor',
+        ];
+
+        $query->whereIn('profile', $profilesAndRoles)
+            ->orWhere('name', 'OFICINA')
+            ->orWhereIn('email', ['oficina@gmail.com', 'oficina@example.com'])
+            ->orWhereHas('roles', function ($rq) use ($profilesAndRoles) {
+                $rq->whereIn('name', $profilesAndRoles)
+                    ->orWhereHas('permissions', function ($pq) {
+                        $pq->whereIn('name', ['system.is_seller', 'system.is_foreign_seller']);
+                    });
+            });
+    }
+
+    /**
      * Pull pending customer orders from the VPS portal and insert into local jspos-sales
      */
     public function pullPendingOrders(): array
@@ -285,15 +419,25 @@ class VpsSyncService
                 DB::beginTransaction();
                 try {
                     $customer = Customer::find($vpsOrder['customer_id']);
-                    $assignedSellerId = ($customer && $customer->seller_id) ? $customer->seller_id : 1;
+                    $placedByType = $vpsOrder['placed_by_type'] ?? 'customer';
+                    $orderSellerId = !empty($vpsOrder['seller_id']) ? (int) $vpsOrder['seller_id'] : null;
+                    $assignedSellerId = $orderSellerId ?: (($customer && $customer->seller_id) ? $customer->seller_id : 1);
                     $customerName = $customer ? $customer->name : ($vpsOrder['customer']['name'] ?? 'Cliente Web');
+                    $sellerName = $vpsOrder['seller']['name'] ?? null;
+
+                    $originLabel = $placedByType === 'seller'
+                        ? ($sellerName ? "Pedido Vendedor ({$sellerName})" : 'Pedido Vendedor')
+                        : 'Pedido Web';
+                    $actorName = $placedByType === 'seller'
+                        ? ($sellerName ? "Vendedor: {$sellerName} (Portal Web)" : 'Vendedor (Portal Web)')
+                        : "Cliente: {$customerName} (Portal Web)";
 
                     $config = Configuration::lockForUpdate()->first();
                     $routeName = ($customer && $customer->dispatchRoute) ? $customer->dispatchRoute->name : 'General';
                     $deliveryNote = ($vpsOrder['delivery_type'] ?? 'route') === 'pickup'
                         ? '🏢 [RETIRO EN SEDE]'
                         : '🚚 [RUTA: ' . $routeName . ']';
-                    $orderNotes = "{$deliveryNote} Pedido Web [{$vpsOrder['vps_order_number']}]. " . ($vpsOrder['notes'] ?? '');
+                    $orderNotes = "{$deliveryNote} {$originLabel} [{$vpsOrder['vps_order_number']}]. " . ($vpsOrder['notes'] ?? '');
 
                     // Check if this web order already exists in POS (customer re-submitted after draft edit)
                     $existingOrder = null;
@@ -358,6 +502,7 @@ class VpsSyncService
                         }
 
                         $existingOrder->update([
+                            'user_id' => $assignedSellerId,
                             'status' => 'pending',
                             'total' => (float) $vpsOrder['total'],
                             'items' => count($vpsOrder['details'] ?? []),
@@ -390,7 +535,9 @@ class VpsSyncService
                                 : "Pedido reenviado desde Portal Web ({$vpsOrder['vps_order_number']}) sin cambios en productos.",
                             'details' => [
                                 'source' => 'vps',
-                                'actor_name' => "Cliente: {$customerName} (Portal Web)",
+                                'placed_by_type' => $placedByType,
+                                'seller_id' => $assignedSellerId,
+                                'actor_name' => $actorName,
                                 'vps_order_id' => $vpsOrder['id'],
                                 'vps_order_number' => $vpsOrder['vps_order_number'],
                                 'changes' => $changes,
@@ -441,11 +588,15 @@ class VpsSyncService
                             'order_id' => $localOrder->id,
                             'user_id' => $assignedSellerId,
                             'action' => 'created_from_vps',
-                            'description' => "Pedido {$vpsOrder['vps_order_number']} enviado desde Portal Web"
+                            'description' => ($placedByType === 'seller'
+                                    ? "Pedido {$vpsOrder['vps_order_number']} enviado por {$actorName}"
+                                    : "Pedido {$vpsOrder['vps_order_number']} enviado desde Portal Web")
                                 . (count($initialItems) > 0 ? ': ' . implode(', ', $initialItems) : '.'),
                             'details' => [
                                 'source' => 'vps',
-                                'actor_name' => "Cliente: {$customerName} (Portal Web)",
+                                'placed_by_type' => $placedByType,
+                                'seller_id' => $assignedSellerId,
+                                'actor_name' => $actorName,
                                 'vps_order_id' => $vpsOrder['id'],
                                 'vps_order_number' => $vpsOrder['vps_order_number'],
                                 'items_count' => count($vpsOrder['details'] ?? []),
