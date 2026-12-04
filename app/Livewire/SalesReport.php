@@ -860,6 +860,8 @@ class SalesReport extends Component
 
                 DB::commit();
 
+                \App\Services\VpsSyncService::pushSingleInvoiceSafe($sale->id);
+
         } catch (\Exception $th) {
             DB::rollBack();
             throw $th;

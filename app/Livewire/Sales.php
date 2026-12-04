@@ -5374,6 +5374,8 @@ class Sales extends Component
             // Verificar si el abono inicial liquida la venta por completo (por ejemplo, crédito con inicial del 100%)
             $sale->checkSettlement();
 
+            \App\Services\VpsSyncService::pushSingleInvoiceSafe($sale->id);
+
             // From here on, side effects (commissions, events) don't block order closure
             
             // Calculate Commission if paid immediately (Cash/Instant)

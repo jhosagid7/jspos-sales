@@ -512,6 +512,7 @@ class PartialPayment extends Component
             }
 
             DB::commit();
+            \App\Services\VpsSyncService::pushSingleInvoiceSafe($sale?->id);
 
             if ($status === 'approved') {
                 $this->dispatch('noty', msg: 'ABONO REGISTRADO CON ÉXITO');
@@ -619,6 +620,7 @@ class PartialPayment extends Component
                 }
                 
                 DB::commit();
+                \App\Services\VpsSyncService::pushSingleInvoiceSafe($sale?->id);
                 $this->dispatch('noty', msg: 'PAGO APROBADO Y REGISTRADO EN CAJA');
                 event(new \App\Events\PaymentReceived($payment, $payment->amount, $sale));
                 
@@ -650,6 +652,7 @@ class PartialPayment extends Component
                     'status' => 'rejected',
                     'rejection_reason' => $reason
                 ]);
+                \App\Services\VpsSyncService::pushSingleInvoiceSafe($payment->sale_id);
                 
                 $this->dispatch('noty', msg: 'PAGO RECHAZADO CORRECTAMENTE');
                 
@@ -730,6 +733,7 @@ class PartialPayment extends Component
                 }
                 
                 DB::commit();
+                \App\Services\VpsSyncService::pushSingleInvoiceSafe($payment->sale_id);
                 $this->dispatch('noty', msg: 'Pago eliminado correctamente');
                 
                 $sale = Sale::find($payment->sale_id);

@@ -185,6 +185,8 @@ class PaymentController extends Controller
 
             DB::commit();
 
+            \App\Services\VpsSyncService::pushSingleInvoiceSafe($sale->id);
+
             return response()->json([
                 'status' => 'success',
                 'message' => 'Pago subido con éxito. Pendiente de aprobación.',

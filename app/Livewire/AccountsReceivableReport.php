@@ -718,6 +718,7 @@ class AccountsReceivableReport extends Component
             }
 
             DB::commit();
+            \App\Services\VpsSyncService::pushSingleInvoiceSafe($sale?->id ?? $debitNote?->sale_id);
 
             if ($status === 'approved') {
                 $this->printPayment($pay->id ?? null); 
@@ -822,6 +823,7 @@ class AccountsReceivableReport extends Component
                 }
                 
                 DB::commit();
+                \App\Services\VpsSyncService::pushSingleInvoiceSafe($payment->sale_id);
                 $this->dispatch('noty', msg: 'PAGO APROBADO Y REGISTRADO EN CAJA');
                 
                 // Refresh list if viewing history
@@ -850,6 +852,7 @@ class AccountsReceivableReport extends Component
                     'status' => 'rejected',
                     'rejection_reason' => $reason
                 ]);
+                \App\Services\VpsSyncService::pushSingleInvoiceSafe($payment->sale_id);
                 
                 $this->dispatch('noty', msg: 'PAGO RECHAZADO CORRECTAMENTE');
                 
@@ -932,6 +935,7 @@ class AccountsReceivableReport extends Component
             }
 
             DB::commit();
+            \App\Services\VpsSyncService::pushSingleInvoiceSafe($payment->sale_id);
             $this->dispatch('noty', msg: 'Pago anulado correctamente');
             
             if ($sale && $this->pays && count($this->pays) > 0 && $this->pays[0]->sale_id == $sale->id) {
@@ -971,6 +975,7 @@ class AccountsReceivableReport extends Component
             }
 
             DB::commit();
+            \App\Services\VpsSyncService::pushSingleInvoiceSafe($dn->sale_id);
             $this->dispatch('noty', msg: 'Nota de Débito anulada correctamente');
             
             // Refresh history if open
@@ -1395,6 +1400,7 @@ class AccountsReceivableReport extends Component
             $this->executeReturnEffects($saleReturn);
 
             DB::commit();
+            \App\Services\VpsSyncService::pushSingleInvoiceSafe($saleReturn->sale_id);
             $this->dispatch('noty', msg: 'Devolución aprobada con éxito', type: 'success');
             
             // Refresh history view

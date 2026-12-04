@@ -8,6 +8,8 @@ use App\Models\OrderDetail;
 use App\Models\OrderHistoryLog;
 use App\Models\Product;
 use App\Models\Configuration;
+use App\Models\Sale;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\DB;
@@ -869,5 +871,318 @@ class VpsSyncService
             Log::warning("VPS Instant Sync Exception ProductsByIds: " . $e->getMessage());
             return ['success' => false, 'message' => $e->getMessage()];
         }
+    }
+
+    /**
+     * Format a POS Sale (with details, payments, paymentDetails, returns, debitNotes)
+     * into the VPS customer invoice sync payload using exact USD settlement/debt math.
+     */
+    public function formatSaleForInvoiceSync(Sale $sale): array
+    {
+        $sale->loadMissing(['customer', 'details.product', 'payments', 'paymentDetails', 'returns', 'debitNotes']);
+
+        $saleRate = ((float) ($sale->primary_exchange_rate ?? 0) > 0)
+            ? (float) $sale->primary_exchange_rate
+            : 1.0;
+
+        $baseTotalUSD = ((float) ($sale->total_usd ?? 0) > 0)
+            ? (float) $sale->total_usd
+            : ((float) $sale->total / $saleRate);
+
+        $debitNotesUSD = $sale->debitNotes
+            ->where('status', '!=', 'voided')
+            ->sum(function ($dn) {
+                $rate = ((float) ($dn->exchange_rate ?? 0) > 0) ? (float) $dn->exchange_rate : 1.0;
+                return (float) $dn->amount / $rate;
+            });
+
+        $totalUSD = round($baseTotalUSD + $debitNotesUSD, 2);
+
+        $approvedPaymentsUSD = $sale->payments
+            ->whereIn('status', ['approved', 'settled'])
+            ->sum(function ($p) {
+                $rate = ((float) ($p->exchange_rate ?? 0) > 0) ? (float) $p->exchange_rate : 1.0;
+                $amountUSD = (float) $p->amount / $rate;
+                $discountVal = (float) ($p->discount_applied ?? 0);
+                return ($p->rule_type === 'overdue') ? ($amountUSD - $discountVal) : ($amountUSD + $discountVal);
+            });
+
+        $initialPaymentDetails = $sale->paymentDetails->filter(function ($detail) {
+            return !in_array(strtolower(trim((string) ($detail->payment_method ?? ''))), ['credito', 'credit'], true);
+        });
+
+        $initialPaidUSD = $initialPaymentDetails->sum(function ($detail) {
+            $rate = ((float) ($detail->exchange_rate ?? 0) > 0) ? (float) $detail->exchange_rate : 1.0;
+            return (float) $detail->amount / $rate;
+        });
+
+        $pendingUSD = round($sale->payments->where('status', 'pending')->sum(function ($p) {
+            $rate = ((float) ($p->exchange_rate ?? 0) > 0) ? (float) $p->exchange_rate : 1.0;
+            return (float) $p->amount / $rate;
+        }), 2);
+
+        $returnsUSD = round($sale->returns
+            ->where('refund_method', 'debt_reduction')
+            ->where('status', 'approved')
+            ->sum(fn ($ret) => (float) $ret->total_returned / $saleRate), 2);
+
+        $rawStatus = strtolower(trim((string) ($sale->status ?? 'pending')));
+        $isVoided = in_array($rawStatus, ['voided', 'cancelled', 'anulated', 'returned'], true)
+            || $sale->deletion_approved_at !== null;
+
+        $paidUSD = round($approvedPaymentsUSD + $initialPaidUSD, 2);
+
+        if ($isVoided) {
+            $syncStatus = 'voided';
+            $debtUSD = 0.0;
+            $pendingUSD = 0.0;
+        } elseif ($rawStatus === 'paid') {
+            $syncStatus = 'paid';
+            $debtUSD = 0.0;
+            $paidUSD = round(max($paidUSD, max(0.0, $totalUSD - $returnsUSD)), 2);
+        } else {
+            $debtUSD = max(0.0, round($totalUSD - ($approvedPaymentsUSD + $initialPaidUSD + $returnsUSD), 2));
+            if ($debtUSD <= 0.01) {
+                $debtUSD = 0.0;
+                $syncStatus = 'paid';
+            } else {
+                $syncStatus = 'pending';
+            }
+        }
+
+        $creditDays = (int) ($sale->credit_days ?? ($sale->customer->credit_days ?? 0));
+        $startDate = $sale->delivered_at ? Carbon::parse($sale->delivered_at) : Carbon::parse($sale->created_at);
+        $dueDate = (strtolower((string) $sale->type) === 'credit' && $creditDays > 0)
+            ? $startDate->copy()->addDays($creditDays)->toDateString()
+            : $startDate->toDateString();
+
+        $items = $sale->details->map(function ($d) use ($saleRate) {
+            $unitPriceUsd = round((float) $d->sale_price / $saleRate, 4);
+            $discountUsd = (float) ($d->discount ?? 0) / $saleRate;
+            $subtotalUsd = round(max(0.0, ((float) $d->quantity * $unitPriceUsd) - $discountUsd), 2);
+
+            return [
+                'product_id' => $d->product_id ? (int) $d->product_id : null,
+                'product_sku' => $d->product?->sku,
+                'product_name' => $d->custom_name ?: ($d->product?->name ?? 'Producto'),
+                'quantity' => (float) $d->quantity,
+                'unit_price_usd' => $unitPriceUsd,
+                'subtotal_usd' => $subtotalUsd,
+            ];
+        })->values()->all();
+
+        $payments = [];
+        foreach ($initialPaymentDetails as $detail) {
+            $rate = ((float) ($detail->exchange_rate ?? 0) > 0) ? (float) $detail->exchange_rate : 1.0;
+            $payments[] = [
+                'pos_payment_id' => null,
+                'amount' => round((float) $detail->amount, 2),
+                'currency' => $detail->currency_code ?: 'USD',
+                'exchange_rate' => round($rate, 4),
+                'amount_usd' => round((float) $detail->amount / $rate, 2),
+                'pay_way' => 'initial',
+                'bank' => $detail->bank_name ?: ($detail->payment_method ?: null),
+                'reference' => $detail->reference_number,
+                'status' => 'approved',
+                'rejection_reason' => null,
+                'payment_date' => $sale->created_at ? Carbon::parse($sale->created_at)->toIso8601String() : now()->toIso8601String(),
+            ];
+        }
+
+        foreach ($sale->payments as $p) {
+            $pStatus = strtolower(trim((string) ($p->status ?? 'pending')));
+            if ($pStatus === 'voided') {
+                continue;
+            }
+            if ($pStatus === 'settled') {
+                $pStatus = 'approved';
+            }
+
+            $rate = ((float) ($p->exchange_rate ?? 0) > 0) ? (float) $p->exchange_rate : 1.0;
+            $payments[] = [
+                'pos_payment_id' => (int) $p->id,
+                'amount' => round((float) $p->amount, 2),
+                'currency' => $p->currency ?: 'USD',
+                'exchange_rate' => round($rate, 4),
+                'amount_usd' => round((float) $p->amount / $rate, 2),
+                'pay_way' => (string) ($p->pay_way ?: 'cash'),
+                'bank' => $p->bank,
+                'reference' => $p->deposit_number,
+                'status' => $pStatus,
+                'rejection_reason' => $p->rejection_reason,
+                'payment_date' => $p->payment_date
+                    ? Carbon::parse($p->payment_date)->toIso8601String()
+                    : ($p->created_at ? Carbon::parse($p->created_at)->toIso8601String() : now()->toIso8601String()),
+            ];
+        }
+
+        return [
+            'id' => (int) $sale->id,
+            'customer_id' => (int) $sale->customer_id,
+            'seller_id' => $sale->seller_id ? (int) $sale->seller_id : ($sale->customer?->seller_id ? (int) $sale->customer->seller_id : null),
+            'invoice_number' => $sale->invoice_number ?: ('F-' . str_pad((string) $sale->id, 6, '0', STR_PAD_LEFT)),
+            'order_number' => $sale->order_number,
+            'type' => strtolower((string) ($sale->type ?: 'cash')),
+            'status' => $syncStatus,
+            'total_usd' => $totalUSD,
+            'paid_usd' => $paidUSD,
+            'returned_usd' => $returnsUSD,
+            'pending_usd' => $pendingUSD,
+            'debt_usd' => $debtUSD,
+            'credit_days' => $creditDays,
+            'issued_at' => $sale->created_at ? Carbon::parse($sale->created_at)->toIso8601String() : now()->toIso8601String(),
+            'delivered_at' => $sale->delivered_at ? Carbon::parse($sale->delivered_at)->toIso8601String() : null,
+            'due_date' => $dueDate,
+            'payment_agreement' => $sale->payment_agreement,
+            'notes' => $sale->notes,
+            'items' => $items,
+            'payments' => $payments,
+        ];
+    }
+
+    /**
+     * Push customer invoices (Option 1: all unpaid credit + last 12 months paid/cash)
+     * in chunked incremental batches to the VPS portal.
+     */
+    public function pushInvoices(bool $full = false): array
+    {
+        if (!$this->isConfigured()) {
+            return ['success' => false, 'message' => 'Sincronización con portal web no configurada (VPS_SYNC_URL / VPS_SYNC_TOKEN).'];
+        }
+
+        $stateFile = storage_path('app/vps_invoices_synced.json');
+        $state = file_exists($stateFile) ? (json_decode((string) @file_get_contents($stateFile), true) ?: []) : [];
+        $syncStartedAt = now()->toIso8601String();
+
+        $cutoffPaid = now()->subMonths(12);
+        $cutoffRecentTouch = now()->subHours(24);
+
+        $query = Sale::query()
+            ->whereNotNull('customer_id')
+            ->where(function ($q) use ($cutoffPaid, $cutoffRecentTouch) {
+                $q->where(function ($unpaid) {
+                    $unpaid->where('type', 'credit')
+                        ->whereNotIn('status', ['paid', 'voided', 'cancelled', 'anulated', 'returned'])
+                        ->whereNull('deletion_approved_at');
+                })
+                ->orWhere('created_at', '>=', $cutoffPaid)
+                ->orWhere('updated_at', '>=', $cutoffRecentTouch);
+            });
+
+        if (!$full && !empty($state['last_synced_at'])) {
+            try {
+                $since = Carbon::parse($state['last_synced_at'])->subMinutes(5);
+                $query->where(function ($mod) use ($since) {
+                    $mod->where('updated_at', '>=', $since)
+                        ->orWhereHas('payments', fn ($p) => $p->where('updated_at', '>=', $since))
+                        ->orWhereHas('returns', fn ($r) => $r->where('updated_at', '>=', $since))
+                        ->orWhereHas('debitNotes', fn ($d) => $d->where('updated_at', '>=', $since));
+                });
+            } catch (\Throwable $e) {
+                // Fallback to full Option 1 scope if state timestamp is unreadable
+            }
+        }
+
+        $totalSynced = 0;
+
+        try {
+            $query->with(['customer', 'details.product', 'payments', 'paymentDetails', 'returns', 'debitNotes'])
+                ->orderBy('id')
+                ->chunkById(100, function ($salesChunk) use (&$totalSynced) {
+                    $payload = $salesChunk->map(fn (Sale $sale) => $this->formatSaleForInvoiceSync($sale))->values()->all();
+                    if (empty($payload)) {
+                        return;
+                    }
+
+                    $res = $this->sendInvoicesPayload($payload, 30);
+                    if (!$res['success']) {
+                        throw new \RuntimeException($res['message'] ?? 'Error enviando lote de facturas al VPS.');
+                    }
+
+                    $totalSynced += count($payload);
+                });
+
+            $state['last_synced_at'] = $syncStartedAt;
+            $state['last_synced_count'] = $totalSynced;
+            @file_put_contents($stateFile, json_encode($state, JSON_PRETTY_PRINT));
+
+            if ($totalSynced > 0) {
+                Log::info("VPS Sync: Facturas sincronizadas con éxito ({$totalSynced} facturas).");
+            }
+
+            return ['success' => true, 'count' => $totalSynced];
+        } catch (\Throwable $e) {
+            Log::error("VPS Sync Exception Invoices: " . $e->getMessage());
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Instantly sync a single customer invoice/sale to the VPS portal.
+     */
+    public function pushSingleInvoice(int $saleId): array
+    {
+        if (!$this->isConfigured()) {
+            return ['success' => false, 'message' => 'Sincronización con portal web no configurada (VPS_SYNC_URL / VPS_SYNC_TOKEN).'];
+        }
+
+        if ($saleId <= 0) {
+            return ['success' => true, 'count' => 0];
+        }
+
+        $sale = Sale::with(['customer', 'details.product', 'payments', 'paymentDetails', 'returns', 'debitNotes'])
+            ->find($saleId);
+
+        if (!$sale || !$sale->customer_id) {
+            return ['success' => true, 'count' => 0];
+        }
+
+        try {
+            $res = $this->sendInvoicesPayload([$this->formatSaleForInvoiceSync($sale)], 5, 3);
+            if ($res['success']) {
+                Log::info("VPS Instant Sync: Factura #{$sale->id} sincronizada.");
+            } else {
+                Log::warning("VPS Instant Sync Warning Invoice #{$sale->id}: " . ($res['message'] ?? 'Error'));
+            }
+            return $res;
+        } catch (\Throwable $e) {
+            Log::warning("VPS Instant Sync Exception Invoice #{$saleId}: " . $e->getMessage());
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Safe non-blocking trigger for POS Livewire/API payment and sale hooks.
+     */
+    public static function pushSingleInvoiceSafe(?int $saleId): void
+    {
+        if (!self::isEnabled() || !$saleId || $saleId <= 0) {
+            return;
+        }
+
+        try {
+            app(self::class)->pushSingleInvoice((int) $saleId);
+        } catch (\Throwable $e) {
+            Log::warning("VPS Instant Sync Safe Invoice #{$saleId} failed: " . $e->getMessage());
+        }
+    }
+
+    protected function sendInvoicesPayload(array $invoicesPayload, int $timeout = 30, int $connectTimeout = 5): array
+    {
+        $response = Http::withHeaders([
+            'X-Sync-Token' => $this->token,
+            'Accept' => 'application/json',
+        ])
+            ->connectTimeout($connectTimeout)
+            ->timeout($timeout)
+            ->post("{$this->baseUrl}/api/sync/invoices", [
+                'invoices' => $invoicesPayload,
+            ]);
+
+        if ($response->successful()) {
+            return ['success' => true, 'count' => count($invoicesPayload), 'data' => $response->json()];
+        }
+
+        return ['success' => false, 'message' => $response->body()];
     }
 }
