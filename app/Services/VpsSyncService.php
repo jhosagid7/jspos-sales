@@ -1604,7 +1604,7 @@ class VpsSyncService
     /**
      * Incrementally upload payment receipts matching Option 1 invoices (batch cap per run).
      */
-    public function pushPaymentReceipts(bool $full = false, int $maxPerRun = 80): array
+    public function pushPaymentReceipts(bool $full = false, int $maxPerRun = 250): array
     {
         if (!$this->isConfigured()) {
             return ['success' => false, 'message' => 'Sincronización con portal web no configurada (VPS_SYNC_URL / VPS_SYNC_TOKEN).'];
@@ -1628,6 +1628,7 @@ class VpsSyncService
                     'paymentDetails.zelleRecord',
                     'paymentDetails.usdtRecord',
                 ])
+                ->orderByDesc('updated_at')
                 ->orderByDesc('id')
                 ->lazy(200);
 
@@ -1784,32 +1785,68 @@ class VpsSyncService
                         continue;
                     }
 
-                    $existing = Payment::where('deposit_number', $reference)
+                    $bankModel = !empty($sub['bank_id']) ? Bank::find((int) $sub['bank_id']) : null;
+                    $resolvedBankName = $method === 'bank'
+                        ? ($bankModel?->name ?: (!empty($sub['bank_name']) ? (string) $sub['bank_name'] : null))
+                        : null;
+
+                    // 1) Idempotent retry after a lost ACK (same web submission already ingested)
+                    $alreadyIngested = Payment::where('sale_id', $sale->id)
+                        ->where('deposit_number', $reference)
                         ->whereNotIn('status', ['rejected', 'voided'])
-                        ->first();
+                        ->get()
+                        ->first(function ($p) use ($subId) {
+                            return str_contains((string) ($p->bank_image ?: $p->zelle_image ?: ''), "web_{$subId}_");
+                        });
 
-                    if ($existing) {
-                        $existingImg = (string) ($existing->bank_image ?: $existing->zelle_image ?: '');
-                        if ((int) $existing->sale_id === $sale->id && str_contains($existingImg, "web_{$subId}_")) {
-                            $this->acknowledgePendingPayment($subId, [
-                                'status' => 'synced',
-                                'pos_payment_id' => $existing->id,
-                                'pos_receipt_path' => $existingImg !== '' ? $existingImg : null,
-                            ]);
-                            $this->pushSingleInvoice($sale->id);
-                            $ingested++;
-                            continue;
+                    if ($alreadyIngested) {
+                        $existingImg = (string) ($alreadyIngested->bank_image ?: $alreadyIngested->zelle_image ?: '');
+                        $this->acknowledgePendingPayment($subId, [
+                            'status' => 'synced',
+                            'pos_payment_id' => $alreadyIngested->id,
+                            'pos_receipt_path' => $existingImg !== '' ? $existingImg : null,
+                        ]);
+                        $this->pushSingleInvoice($sale->id);
+                        $ingested++;
+                        continue;
+                    }
+
+                    // 2) Duplicate reference scoped to the SAME payment method (and bank for transfers)
+                    $paymentDupQuery = Payment::where('deposit_number', $reference)
+                        ->whereNotIn('status', ['rejected', 'voided']);
+
+                    if ($method === 'bank') {
+                        $paymentDupQuery->whereIn('pay_way', ['deposit', 'bank']);
+                        if ($resolvedBankName) {
+                            $paymentDupQuery->whereRaw("LOWER(TRIM(COALESCE(bank, ''))) = ?", [mb_strtolower(trim($resolvedBankName))]);
                         }
+                    } elseif ($method === 'zelle') {
+                        $paymentDupQuery->whereRaw("LOWER(COALESCE(pay_way, '')) = 'zelle'")
+                            ->whereRaw("LOWER(COALESCE(bank, '')) NOT LIKE '%usdt%'")
+                            ->whereRaw("LOWER(COALESCE(bank, '')) NOT LIKE '%binance%'");
+                    } else {
+                        $paymentDupQuery->where(function ($q) {
+                            $q->whereRaw("LOWER(COALESCE(pay_way, '')) = 'usdt'")
+                                ->orWhereRaw("LOWER(COALESCE(bank, '')) LIKE '%usdt%'")
+                                ->orWhereRaw("LOWER(COALESCE(bank, '')) LIKE '%binance%'");
+                        });
+                    }
 
+                    if ($paymentDupQuery->exists()) {
                         $this->acknowledgePendingPayment($subId, [
                             'status' => 'rejected_sync',
-                            'error' => 'El número de referencia ya fue utilizado en otro abono del sistema POS.',
+                            'error' => 'El número de referencia ya fue utilizado en otro abono del mismo medio de pago en el POS.',
                         ]);
                         $rejected++;
                         continue;
                     }
 
-                    $duplicateReason = $this->findDuplicateReferenceReason($reference);
+                    $duplicateReason = $this->findDuplicateReferenceReason(
+                        $reference,
+                        $method,
+                        $bankModel?->id,
+                        $resolvedBankName
+                    );
                     if ($duplicateReason !== null) {
                         $this->acknowledgePendingPayment($subId, [
                             'status' => 'rejected_sync',
@@ -1968,36 +2005,74 @@ class VpsSyncService
         }
     }
 
-    protected function findDuplicateReferenceReason(string $reference): ?string
+    protected function findDuplicateReferenceReason(string $reference, string $method, ?int $bankId = null, ?string $bankName = null): ?string
     {
-        $usedInInitialSale = SalePaymentDetail::where('reference_number', $reference)
+        $activeStatus = function ($q) {
+            $q->whereNull('status')->orWhereNotIn('status', ['voided', 'rejected', 'cancelled']);
+        };
+
+        $detailQuery = SalePaymentDetail::where('reference_number', $reference)
             ->whereHas('sale', function ($q) {
                 $q->whereNull('deletion_approved_at')
                     ->whereNotIn('status', ['voided', 'cancelled', 'anulated', 'returned']);
-            })
-            ->exists();
+            });
 
-        if ($usedInInitialSale) {
-            return 'El número de referencia ya fue utilizado en el pago inicial de una factura en el POS.';
+        if ($method === 'zelle') {
+            $detailQuery->where(function ($q) {
+                $q->whereRaw("LOWER(COALESCE(payment_method, '')) = 'zelle'")
+                    ->orWhereRaw("LOWER(COALESCE(bank_name, '')) LIKE '%zelle%'");
+            });
+
+            if ($detailQuery->exists()) {
+                return 'El número de referencia ya fue utilizado en un pago Zelle inicial de una factura en el POS.';
+            }
+
+            if (ZelleRecord::where('reference', $reference)->where($activeStatus)->exists()) {
+                return 'El número de referencia ya está registrado en los pagos Zelle del POS.';
+            }
+
+            return null;
         }
 
-        $ledgerChecks = [
-            BankRecord::class => 'El número de referencia ya está registrado en los movimientos bancarios del POS.',
-            ZelleRecord::class => 'El número de referencia ya está registrado en los pagos Zelle del POS.',
-            UsdtRecord::class => 'El número de referencia ya está registrado en los pagos USDT del POS.',
-        ];
+        if ($method === 'usdt') {
+            $detailQuery->where(function ($q) {
+                $q->whereRaw("LOWER(COALESCE(payment_method, '')) = 'usdt'")
+                    ->orWhereRaw("LOWER(COALESCE(bank_name, '')) LIKE '%usdt%'")
+                    ->orWhereRaw("LOWER(COALESCE(bank_name, '')) LIKE '%binance%'");
+            });
 
-        foreach ($ledgerChecks as $modelClass => $message) {
-            $exists = $modelClass::where('reference', $reference)
-                ->where(function ($q) {
-                    $q->whereNull('status')
-                        ->orWhereNotIn('status', ['voided', 'rejected', 'cancelled']);
-                })
-                ->exists();
-
-            if ($exists) {
-                return $message;
+            if ($detailQuery->exists()) {
+                return 'El número de referencia ya fue utilizado en un pago USDT inicial de una factura en el POS.';
             }
+
+            if (UsdtRecord::where('reference', $reference)->where($activeStatus)->exists()) {
+                return 'El número de referencia ya está registrado en los pagos USDT del POS.';
+            }
+
+            return null;
+        }
+
+        // bank transfer / pago móvil
+        if ($bankName !== null && trim($bankName) !== '') {
+            $detailQuery->whereRaw("LOWER(TRIM(COALESCE(bank_name, ''))) = ?", [mb_strtolower(trim($bankName))]);
+        } else {
+            $detailQuery->whereRaw("LOWER(COALESCE(payment_method, '')) NOT IN ('zelle', 'usdt', 'cash', 'efectivo', 'credito', 'credit', 'wallet')")
+                ->whereRaw("LOWER(COALESCE(bank_name, '')) NOT LIKE '%zelle%'")
+                ->whereRaw("LOWER(COALESCE(bank_name, '')) NOT LIKE '%usdt%'")
+                ->whereRaw("LOWER(COALESCE(bank_name, '')) NOT LIKE '%binance%'");
+        }
+
+        if ($detailQuery->exists()) {
+            return 'El número de referencia ya fue utilizado en el pago inicial de una factura del mismo banco en el POS.';
+        }
+
+        $bankRecordQuery = BankRecord::where('reference', $reference)->where($activeStatus);
+        if ($bankId) {
+            $bankRecordQuery->where('bank_id', $bankId);
+        }
+
+        if ($bankRecordQuery->exists()) {
+            return 'El número de referencia ya está registrado en los movimientos de este banco en el POS.';
         }
 
         return null;

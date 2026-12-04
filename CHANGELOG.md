@@ -1,3 +1,11 @@
+## [1.10.492] - 2026-12-04
+
+### Fixed & Enhanced (Referencias por Medio de Pago y Captures más Rápidos)
+- **Validación de referencia por medio de pago y banco (`VpsSyncService::pullPendingPayments` / `findDuplicateReferenceReason`)**:
+  - Una misma referencia ya no se rechaza si pertenece a otro medio (Banco vs Zelle vs USDT) o a otro banco; solo se bloquea el duplicado real del mismo medio (y mismo banco en transferencias). Se mantiene la idempotencia ante reintentos de ACK.
+- **Sincronización de captures más rápida (`pushPaymentReceipts`, `Kernel.php`)**:
+  - Lotes de 250 archivos cada 2 minutos (antes 80 cada 10), priorizando facturas con actividad más reciente, para completar el histórico de 12 meses en aproximadamente una hora.
+
 ## [1.10.491] - 2026-12-04
 
 ### Enhanced (Validación Profunda de Referencias Duplicadas en POS)

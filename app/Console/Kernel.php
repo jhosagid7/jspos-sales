@@ -99,9 +99,15 @@ class Kernel extends ConsoleKernel
                 ->withoutOverlapping()
                 ->runInBackground();
 
-            // Fotos de productos y captures de pagos nuevos o modificados (incremental en lotes)
-            $schedule->command('vps:sync --push-images --push-receipts')
+            // Fotos de productos nuevas o modificadas (incremental)
+            $schedule->command('vps:sync --push-images')
                 ->everyTenMinutes()
+                ->withoutOverlapping()
+                ->runInBackground();
+
+            // Captures de pagos (lotes incrementales cada 2 min; el histórico se completa en ~1 hora)
+            $schedule->command('vps:sync --push-receipts')
+                ->everyTwoMinutes()
                 ->withoutOverlapping()
                 ->runInBackground();
         }
