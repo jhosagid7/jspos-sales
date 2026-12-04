@@ -1,3 +1,15 @@
+## [1.10.493] - 2026-12-04
+
+### Added & Enhanced (Referencia Zelle Obligatoria, Regla SIN-REF Mismo Banco y Cuentas Permitidas por Vendedor/Cliente)
+- **Referencia Zelle obligatoria en Caja (`Sales.php`)**:
+  - Se cambió `zelleReference` de opcional (`nullable`) a obligatoria (`required|string|min:3`) para evitar pagos Zelle sin referencia.
+- **Soporte y Control de Pagos Mismo Banco VED sin Referencia (`SIN-REF-...`)**:
+  - `AccountsReceivableReport.php` y `PartialPayment.php` bloquean aprobar un pago cuya referencia inicie en `SIN-REF-` hasta que administración edite el pago y coloque la referencia real del banco (y tampoco permiten guardar `SIN-REF-` al editar).
+  - `VpsSyncService::pullPendingPayments`, `Api\PaymentController` y `Api\Vip\PaymentController` soportan pagos VED mismo banco con `no_reference_same_bank` / `SIN-REF-...` exigiendo capture obligatorio.
+- **Cuentas Permitidas por Vendedor y por Cliente (`allowed_bank_ids`)**:
+  - Migración `2026_12_04_000002_add_allowed_bank_ids_to_customers_table.php` y selector en la ficha del Cliente (`Customers.php`, `form.blade.php`).
+  - `VpsSyncService::pushSellers` sincroniza las cuentas asignadas al vendedor (`$user->banks`), y `formatCustomerPayload` envía las cuentas específicas del cliente (herencia de 2 niveles en el portal web).
+
 ## [1.10.492] - 2026-12-04
 
 ### Fixed & Enhanced (Referencias por Medio de Pago y Captures más Rápidos)

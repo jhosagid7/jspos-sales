@@ -108,7 +108,8 @@ class PaymentController extends Controller
             'amount' => 'required|numeric|min:0.01',
             'currency' => 'required|string',
             'bank_id' => 'required_if:method,bank|required_if:method,usdt|nullable|exists:banks,id',
-            'reference' => 'required_unless:method,cash',
+            'no_reference_same_bank' => 'nullable|boolean',
+            'reference' => 'nullable|string',
             'payment_date' => 'required|date',
             'image' => 'nullable|image|max:2048',
         ]);
@@ -117,16 +118,32 @@ class PaymentController extends Controller
             return response()->json(['message' => 'No tiene permiso para subir pagos.'], 403);
         }
 
+        $noRefSameBank = $request->boolean('no_reference_same_bank')
+            && $request->method === 'bank'
+            && strtoupper((string) $request->currency) === 'VED';
+
+        if ($noRefSameBank && !$request->hasFile('image')) {
+            return response()->json(['message' => 'El comprobante (capture) es obligatorio cuando no hay referencia visible.'], 422);
+        }
+
+        if (!$noRefSameBank && $request->method !== 'cash' && empty(trim((string) $request->reference))) {
+            return response()->json(['message' => 'El número de referencia es obligatorio.'], 422);
+        }
+
         DB::beginTransaction();
         try {
             $sale = Sale::findOrFail($request->sale_id);
             $user = Auth::user();
             $primaryCurrency = Currency::where('is_primary', true)->first();
             $paymentCurrency = Currency::where('code', $request->currency)->first();
-            
-            // Reference validation (Skip check if it equals User taxpayer_id)
-            if ($request->reference && $request->reference != $user->taxpayer_id) {
-                $exists = Payment::where('deposit_number', $request->reference)
+
+            $referenceValue = $noRefSameBank
+                ? ('SIN-REF-' . now()->format('Ymd') . '-' . strtoupper(\Illuminate\Support\Str::random(4)))
+                : trim((string) $request->reference);
+
+            // Reference validation (Skip check if SIN-REF or equals User taxpayer_id)
+            if (!$noRefSameBank && $referenceValue !== '' && $referenceValue != $user->taxpayer_id) {
+                $exists = Payment::where('deposit_number', $referenceValue)
                     ->where('status', '!=', 'rejected')
                     ->exists();
                 if ($exists) {
@@ -153,7 +170,7 @@ class PaymentController extends Controller
                     'sender_name' => $request->issuer_name ?? $user->name,
                     'usdt_date' => $request->payment_date ?? date('Y-m-d'),
                     'amount' => $request->amount,
-                    'reference' => $request->reference,
+                    'reference' => $referenceValue,
                     'image_path' => $imagePath,
                     'status' => 'used',
                     'remaining_balance' => 0,
@@ -175,7 +192,7 @@ class PaymentController extends Controller
                 'type' => 'pay',
                 'status' => 'pending',
                 'bank' => $request->bank_id ? Bank::find($request->bank_id)->name : 'USDT BINANCE',
-                'deposit_number' => $request->reference,
+                'deposit_number' => $referenceValue,
                 'payment_date' => $request->payment_date ?? now(),
                 'issuer_name' => $request->issuer_name ?? $user->name,
                 'zelle_image' => ($request->method === 'zelle' || $request->method === 'usdt') ? $imagePath : null,

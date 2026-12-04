@@ -182,6 +182,31 @@
                                     @error('customer.can_upload_payments') <br><span class="text-danger">{{ $message }}</span> @enderror
                                 </div>
 
+                                <div class="col-sm-12 mt-3">
+                                    <label class="form-label font-weight-bold">🏦 Cuentas Permitidas en Portal Web (Opcional)</label>
+                                    <div class="border rounded p-2 bg-light">
+                                        <div class="row">
+                                            @forelse(($activeBanks ?? []) as $bankItem)
+                                                <div class="col-md-4 col-sm-6 mb-1">
+                                                    <div class="form-check">
+                                                        <input wire:model="selectedAllowedBanks"
+                                                               class="form-check-input"
+                                                               type="checkbox"
+                                                               value="{{ $bankItem->id }}"
+                                                               id="allowedBank_{{ $bankItem->id }}">
+                                                        <label class="form-check-label small" for="allowedBank_{{ $bankItem->id }}">
+                                                            {{ $bankItem->name }} <span class="text-muted">({{ $bankItem->currency_code }})</span>
+                                                        </label>
+                                                    </div>
+                                                </div>
+                                            @empty
+                                                <div class="col-12 text-muted small">No hay cuentas bancarias activas registradas.</div>
+                                            @endforelse
+                                        </div>
+                                    </div>
+                                    <small class="text-muted">Si no marcas ninguna cuenta, este cliente heredará las cuentas asignadas a su vendedor (o todas si el vendedor no tiene restricción).</small>
+                                </div>
+
                             </div>
                         </div>
                     </div>

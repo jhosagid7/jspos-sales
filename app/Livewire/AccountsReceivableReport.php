@@ -751,6 +751,11 @@ class AccountsReceivableReport extends Component
             DB::beginTransaction();
             $payment = Payment::find($paymentId);
             if ($payment && $payment->status === 'pending') {
+                if (str_starts_with(strtoupper(trim((string) $payment->deposit_number)), 'SIN-REF-')) {
+                    DB::rollBack();
+                    $this->dispatch('noty', msg: 'Este pago fue subido sin referencia visible (mismo banco). Edita el pago y coloca la referencia real del banco antes de aprobarlo.');
+                    return;
+                }
                 
                 // 1. Record Cash Movement
                 $activeRegister = $cashRegisterService->getActiveCashRegister(auth()->id());
@@ -1214,6 +1219,11 @@ class AccountsReceivableReport extends Component
             'editPaymentDate' => 'required|date',
             'editPaymentComment' => 'nullable|string',
         ]);
+
+        if (str_starts_with(strtoupper(trim((string) $this->editPaymentRef)), 'SIN-REF-')) {
+            $this->dispatch('noty', msg: 'Debes ingresar la referencia real del banco (no se permite guardar el código temporal SIN-REF-).');
+            return;
+        }
 
         try {
             DB::beginTransaction();

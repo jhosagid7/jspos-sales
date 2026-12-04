@@ -21,6 +21,7 @@ class Customers extends Component
     public $commission_percent = 0, $freight_percent = 0, $exchange_diff_percent = 0, $base_markup_percent = 0, $current_batch = '1', $agreement, $showDeleted = false;
     public $password;
     public $discountRules = []; // Array of discount rules for this customer
+    public $selectedAllowedBanks = []; // Optional bank IDs restricted for this customer in web portal
     public $creditScoringResult = [];
 
     // Workshop Addon: Customer Vehicles
@@ -116,7 +117,8 @@ class Customers extends Component
         
         return view('livewire.customers.customers', [
             'customers' => $this->loadCustomers(),
-            'dispatchRoutes' => \App\Models\DispatchRoute::where('is_active', true)->orderBy('name')->get()
+            'dispatchRoutes' => \App\Models\DispatchRoute::where('is_active', true)->orderBy('name')->get(),
+            'activeBanks' => \App\Models\Bank::where('state', true)->orderBy('sort')->orderBy('name')->get(),
         ]);
     }
 
@@ -194,6 +196,9 @@ class Customers extends Component
     {
         $this->resetValidation();
         $this->customer = $customer;
+        $this->selectedAllowedBanks = is_array($customer->allowed_bank_ids)
+            ? array_values(array_map('strval', $customer->allowed_bank_ids))
+            : [];
         
         $this->customerCommission1Threshold = $customer->customer_commission_1_threshold;
         $this->customerCommission1Percentage = $customer->customer_commission_1_percentage;
@@ -250,6 +255,7 @@ class Customers extends Component
     {
         $this->resetValidation();
         $this->customer = new Customer();
+        $this->selectedAllowedBanks = [];
         $this->editing = false;
         $this->search = null;
         $this->commission_percent = 0;
@@ -317,6 +323,11 @@ class Customers extends Component
         if (!isset($this->customer->can_upload_payments)) {
             $this->customer->can_upload_payments = false;
         }
+
+        $cleanBankIds = is_array($this->selectedAllowedBanks)
+            ? array_values(array_unique(array_filter(array_map('intval', $this->selectedAllowedBanks), fn ($id) => $id > 0)))
+            : [];
+        $this->customer->allowed_bank_ids = empty($cleanBankIds) ? null : $cleanBankIds;
 
         // Convert empty strings to null for nullable integer/decimal fields
         if ($this->customer->credit_limit === '') {

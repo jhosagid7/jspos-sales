@@ -208,6 +208,9 @@ class VpsSyncService
             'city' => $c->city,
             'seller_id' => $c->seller_id,
             'can_upload_payments' => (bool) ($c->can_upload_payments ?? false),
+            'allowed_bank_ids' => is_array($c->allowed_bank_ids)
+                ? array_values(array_unique(array_filter(array_map('intval', $c->allowed_bank_ids), fn ($id) => $id > 0)))
+                : [],
             'dispatch_route' => $activeRoute ? [
                 'name' => $activeRoute->name,
                 'route_type' => $activeRoute->route_type,
@@ -282,7 +285,7 @@ class VpsSyncService
                 ->pluck('seller_id')
                 ->all();
 
-            $users = User::with(['roles.permissions', 'sharedSellers'])
+            $users = User::with(['roles.permissions', 'sharedSellers', 'banks'])
                 ->where(function ($q) use ($assignedSellerIds) {
                     if (!empty($assignedSellerIds)) {
                         $q->whereIn('id', $assignedSellerIds)->orWhere(function ($sub) {
@@ -333,6 +336,7 @@ class VpsSyncService
                         'is_active' => $isActive,
                         'can_view_all_customers' => $canViewAll,
                         'shared_seller_ids' => $sharedIds,
+                        'allowed_bank_ids' => $u->banks->pluck('id')->map(fn ($id) => (int) $id)->values()->all(),
                         'is_deadline_active' => (bool) ($u->is_deadline_active ?? false),
                         'order_deadline_at' => $deadlineIso,
                     ];
@@ -1812,48 +1816,53 @@ class VpsSyncService
                     }
 
                     // 2) Duplicate reference scoped to the SAME payment method (and bank for transfers)
-                    $paymentDupQuery = Payment::where('deposit_number', $reference)
-                        ->whereNotIn('status', ['rejected', 'voided']);
+                    // Skip duplicate checks for VED same-bank temporary codes (SIN-REF-YYYYMMDD-XXXX)
+                    $isTempNoRef = ($method === 'bank' && $currencyCode === 'VED' && str_starts_with(strtoupper($reference), 'SIN-REF-'));
 
-                    if ($method === 'bank') {
-                        $paymentDupQuery->whereIn('pay_way', ['deposit', 'bank']);
-                        if ($resolvedBankName) {
-                            $paymentDupQuery->whereRaw("LOWER(TRIM(COALESCE(bank, ''))) = ?", [mb_strtolower(trim($resolvedBankName))]);
+                    if (!$isTempNoRef) {
+                        $paymentDupQuery = Payment::where('deposit_number', $reference)
+                            ->whereNotIn('status', ['rejected', 'voided']);
+
+                        if ($method === 'bank') {
+                            $paymentDupQuery->whereIn('pay_way', ['deposit', 'bank']);
+                            if ($resolvedBankName) {
+                                $paymentDupQuery->whereRaw("LOWER(TRIM(COALESCE(bank, ''))) = ?", [mb_strtolower(trim($resolvedBankName))]);
+                            }
+                        } elseif ($method === 'zelle') {
+                            $paymentDupQuery->whereRaw("LOWER(COALESCE(pay_way, '')) = 'zelle'")
+                                ->whereRaw("LOWER(COALESCE(bank, '')) NOT LIKE '%usdt%'")
+                                ->whereRaw("LOWER(COALESCE(bank, '')) NOT LIKE '%binance%'");
+                        } else {
+                            $paymentDupQuery->where(function ($q) {
+                                $q->whereRaw("LOWER(COALESCE(pay_way, '')) = 'usdt'")
+                                    ->orWhereRaw("LOWER(COALESCE(bank, '')) LIKE '%usdt%'")
+                                    ->orWhereRaw("LOWER(COALESCE(bank, '')) LIKE '%binance%'");
+                            });
                         }
-                    } elseif ($method === 'zelle') {
-                        $paymentDupQuery->whereRaw("LOWER(COALESCE(pay_way, '')) = 'zelle'")
-                            ->whereRaw("LOWER(COALESCE(bank, '')) NOT LIKE '%usdt%'")
-                            ->whereRaw("LOWER(COALESCE(bank, '')) NOT LIKE '%binance%'");
-                    } else {
-                        $paymentDupQuery->where(function ($q) {
-                            $q->whereRaw("LOWER(COALESCE(pay_way, '')) = 'usdt'")
-                                ->orWhereRaw("LOWER(COALESCE(bank, '')) LIKE '%usdt%'")
-                                ->orWhereRaw("LOWER(COALESCE(bank, '')) LIKE '%binance%'");
-                        });
-                    }
 
-                    if ($paymentDupQuery->exists()) {
-                        $this->acknowledgePendingPayment($subId, [
-                            'status' => 'rejected_sync',
-                            'error' => 'El número de referencia ya fue utilizado en otro abono del mismo medio de pago en el POS.',
-                        ]);
-                        $rejected++;
-                        continue;
-                    }
+                        if ($paymentDupQuery->exists()) {
+                            $this->acknowledgePendingPayment($subId, [
+                                'status' => 'rejected_sync',
+                                'error' => 'El número de referencia ya fue utilizado en otro abono del mismo medio de pago en el POS.',
+                            ]);
+                            $rejected++;
+                            continue;
+                        }
 
-                    $duplicateReason = $this->findDuplicateReferenceReason(
-                        $reference,
-                        $method,
-                        $bankModel?->id,
-                        $resolvedBankName
-                    );
-                    if ($duplicateReason !== null) {
-                        $this->acknowledgePendingPayment($subId, [
-                            'status' => 'rejected_sync',
-                            'error' => $duplicateReason,
-                        ]);
-                        $rejected++;
-                        continue;
+                        $duplicateReason = $this->findDuplicateReferenceReason(
+                            $reference,
+                            $method,
+                            $bankModel?->id,
+                            $resolvedBankName
+                        );
+                        if ($duplicateReason !== null) {
+                            $this->acknowledgePendingPayment($subId, [
+                                'status' => 'rejected_sync',
+                                'error' => $duplicateReason,
+                            ]);
+                            $rejected++;
+                            continue;
+                        }
                     }
 
                     $receiptRes = Http::withHeaders([

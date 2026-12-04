@@ -847,7 +847,7 @@ class Sales extends Component
             'zelleAmount' => 'required|numeric|min:0.01',
             'zelleDate' => 'nullable|date',
             'zelleSender' => 'required|string',
-            'zelleReference' => 'nullable|string',
+            'zelleReference' => 'required|string|min:3',
             'zelleImage' => 'required|image|max:2048', // Validate image
         ]);
 

@@ -49,6 +49,7 @@ class Customer extends Authenticatable
         'wa_dispatch_mode',
         'email_dispatch_mode',
         'can_upload_payments',
+        'allowed_bank_ids',
     ];
 
     /**
@@ -72,6 +73,7 @@ class Customer extends Authenticatable
         'email_notify_sales' => 'boolean',
         'email_notify_payments' => 'boolean',
         'can_upload_payments' => 'boolean',
+        'allowed_bank_ids' => 'array',
     ];
 
     public function setNameAttribute($value)
