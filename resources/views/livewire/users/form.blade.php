@@ -243,6 +243,38 @@
                                     <small class="text-muted d-block mt-1">
                                         Al activar esta opción, al iniciar sesión con este usuario en el Punto de Venta (POS) se mostrará un selector para elegir qué operador realiza cada venta.
                                     </small>
+                                </div>
+
+                                {{-- Alertas Sonoras y Notificaciones del Portal Web / Pagos --}}
+                                <div class="col-sm-12 mt-3 p-3 bg-light rounded border">
+                                    <div class="font-weight-bold text-dark mb-2">
+                                        <i class="fa fa-volume-up text-info mr-1"></i> Alertas Sonoras y Notificaciones en Tiempo Real
+                                    </div>
+                                    <div class="d-flex align-items-center justify-content-between flex-wrap mb-2">
+                                        <div class="custom-control custom-switch">
+                                            <input type="checkbox" class="custom-control-input" id="notifyWebOrdersSwitch" wire:model="user.notify_web_orders">
+                                            <label class="custom-control-label text-dark" for="notifyWebOrdersSwitch" style="cursor: pointer;">
+                                                <strong>🔔 Sonido al llegar un nuevo Pedido Web</strong>
+                                            </label>
+                                        </div>
+                                        <button type="button" class="btn btn-xs btn-outline-primary" onclick="window.jsposPlayAlertSound && window.jsposPlayAlertSound('order')">
+                                            <i class="fa fa-play mr-1"></i> Probar sonido Pedido
+                                        </button>
+                                    </div>
+                                    <div class="d-flex align-items-center justify-content-between flex-wrap">
+                                        <div class="custom-control custom-switch">
+                                            <input type="checkbox" class="custom-control-input" id="notifyWebPaymentsSwitch" wire:model="user.notify_web_payments">
+                                            <label class="custom-control-label text-dark" for="notifyWebPaymentsSwitch" style="cursor: pointer;">
+                                                <strong>💰 Sonido al subir un nuevo Pago en Revisión</strong>
+                                            </label>
+                                        </div>
+                                        <button type="button" class="btn btn-xs btn-outline-success" onclick="window.jsposPlayAlertSound && window.jsposPlayAlertSound('payment')">
+                                            <i class="fa fa-play mr-1"></i> Probar sonido Pago
+                                        </button>
+                                    </div>
+                                    <small class="text-muted d-block mt-2">
+                                        Cada tipo de evento reproduce un sonido distinto y muestra un aviso en pantalla solo a los usuarios que tengan esta opción encendida.
+                                    </small>
 
                                     @if($user->is_shared_terminal)
                                         <div class="mt-3 border-top pt-3">

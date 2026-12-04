@@ -182,6 +182,9 @@
         @endif
         @endmodule
 
+        <!-- Portal Live Sound Alerts & Pending Payments Badge -->
+        @livewire('header.portal-alerts', key('header-portal-alerts'))
+
         <!-- Online Devices -->
         <li class="nav-item d-none d-sm-inline-block">
             <a class="nav-link" href="{{ route('devices') }}" title="Dispositivos en línea: {{ $online_devices_count }}">

@@ -176,6 +176,11 @@ Route::middleware('auth')->group(function () {
     Route::get('customer/{id}/debt-pdf', [DataController::class, 'customerDebtPdf'])->name('customer.debt.pdf');
 
 
+    // Centralized Pending Payments Queue (Web Portal & Apps)
+    Route::get('payments/pending-queue', \App\Livewire\PendingPaymentsQueue::class)
+        ->name('payments.pending.queue')
+        ->middleware('can:payments.approve');
+
     //reports
     Route::prefix('reports')->group(function () {
         Route::get('sales', SalesReport::class)->name('reports.sales')->middleware('can:reports.sales');

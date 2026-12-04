@@ -68,6 +68,8 @@ class Users extends Component
         'user.route_goal' => 'nullable|numeric|min:0',
         'user.warehouse_id' => 'nullable|exists:warehouses,id',
         'user.is_shared_terminal' => 'nullable|boolean',
+        'user.notify_web_orders' => 'nullable|boolean',
+        'user.notify_web_payments' => 'nullable|boolean',
     ];
 
     protected $messages = [
@@ -323,6 +325,8 @@ class Users extends Component
             if($this->user->monthly_goal == null) $this->user->monthly_goal = 0;
             if($this->user->route_goal == null) $this->user->route_goal = 0;
             $this->user->is_shared_terminal = $this->user->is_shared_terminal ? 1 : 0;
+            $this->user->notify_web_orders = $this->user->notify_web_orders ? 1 : 0;
+            $this->user->notify_web_payments = $this->user->notify_web_payments ? 1 : 0;
             
             \Illuminate\Support\Facades\Log::info('Store: Saving User...');
             $this->user->save();

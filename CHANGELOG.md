@@ -1,3 +1,13 @@
+## [1.10.494] - 2026-12-04
+
+### Added & Enhanced (Fase 3.5: Alertas Sonoras Distintas por Usuario y Bandeja de Pagos por Aprobar)
+- **Alertas Sonoras Configurables por Usuario (`notify_web_orders`, `notify_web_payments`, `Header\PortalAlerts`)**:
+  - Migración `2026_12_04_000003_add_portal_sound_alert_flags_to_users_table.php` y 2 switches en *Usuarios → Generales* con botones de **Probar sonido**.
+  - Dos tonos distintos generados vía Web Audio API: timbre doble de mensaje para **Pedidos Nuevos** y campanilla ascendente para **Pagos en Revisión**, con aviso flotante clicable y botón de silenciar (`🔊`/`🔇`) en la barra superior.
+- **Bandeja Centralizada de Pagos en Revisión / Por Aprobar (`PendingPaymentsQueue`, ruta `payments/pending-queue`)**:
+  - Protegida con `payments.approve` y accesible desde la barra superior (con contador en vivo) y menú lateral (*Cartera y Crédito → Pagos por Aprobar*).
+  - Muestra todos los pagos `pending` (Portal Web y Apps) en tiempo real (`wire:poll.15s`), con filtros por cliente/factura/referencia, medio, vendedor y **Solo SIN-REF**, visor de capture en grande, edición rápida de referencia/monto/tasa (bloqueando guardar o aprobar `SIN-REF-`), aprobación con registro en caja/planilla y rechazo con motivo sincronizado al instante hacia el portal web.
+
 ## [1.10.493] - 2026-12-04
 
 ### Added & Enhanced (Referencia Zelle Obligatoria, Regla SIN-REF Mismo Banco y Cuentas Permitidas por Vendedor/Cliente)

@@ -55,6 +55,8 @@ class User extends Authenticatable
         'work_days_per_week',
         'pay_partial_packages',
         'is_shared_terminal',
+        'notify_web_orders',
+        'notify_web_payments',
     ];
 
     public function warehouse()
@@ -87,6 +89,8 @@ class User extends Authenticatable
         'work_days_per_week' => 'integer',
         'pay_partial_packages' => 'boolean',
         'is_shared_terminal' => 'boolean',
+        'notify_web_orders' => 'boolean',
+        'notify_web_payments' => 'boolean',
         'theme' => 'array',
     ];
 

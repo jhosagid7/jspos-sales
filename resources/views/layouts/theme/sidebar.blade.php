@@ -538,6 +538,14 @@
                                     </a>
                                 </li>
                                 @endmenuAllowed
+                                @can('payments.approve')
+                                <li class="nav-item">
+                                    <a href="{{ route('payments.pending.queue') }}" class="nav-link {{ Route::is('payments.pending.queue*') ? 'active' : '' }}">
+                                        <i class="fas fa-receipt nav-icon text-warning"></i>
+                                        <p>Pagos por Aprobar</p>
+                                    </a>
+                                </li>
+                                @endcan
                                 @menuAllowed('customer-statement')
                                 <li class="nav-item">
                                     <a href="{{ route('customer-statement') }}" class="nav-link {{ Request::is('customer-statement') ? 'active' : '' }}">
