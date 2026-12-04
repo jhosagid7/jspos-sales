@@ -1,3 +1,14 @@
+## [1.10.489] - 2026-12-04
+
+### Added & Enhanced (Fase 2 Portal Web: Sincronización de Vendedores y Pedidos de Vendedores)
+- **Sincronización Automática de Vendedores hacia Portal Web (`VpsSyncService::pushSellers`, `SyncVpsOrdersCommand --push-sellers`, `Kernel.php` cada 5 min)**:
+  - Sincroniza vendedores foráneos, de oficina y administradores con sus credenciales encriptadas, estado activo/bloqueado (`is_active`), permiso global (`can_view_all_customers`), vendedores compartidos (`shared_seller_ids`), y fecha límite de recepción de pedidos (`is_deadline_active`, `order_deadline_at`).
+  - Modo `--full` desactiva automáticamente en el portal web a los vendedores eliminados o removidos.
+- **Actualización Instantánea al Guardar/Modificar Usuarios (`Users.php`)**:
+  - Dispara `VpsSyncService::pushSellersSafe()` de forma no bloqueante al guardar usuarios o cambiar roles desde la oficina.
+- **Recepción de Pedidos Montados por Vendedores (`VpsSyncService::pullPendingOrders`)**:
+  - Asigna correctamente el `user_id` del vendedor que montó el pedido en la web y registra en el historial (`OrderHistoryLog`) e indicador de notas si fue generado por un vendedor (`Pedido Vendedor (Nombre)`), manteniendo compatibilidad total con alertas de edición y actualización de estado hacia el VPS.
+
 ## [1.10.488] - 2026-12-04
 
 ### Added & Enhanced (Fase 1 Portal Web: Sincronización de Facturas, Productos Facturados y Deudas)
