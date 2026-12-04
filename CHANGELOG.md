@@ -1,3 +1,9 @@
+## [1.10.491] - 2026-12-04
+
+### Enhanced (Validación Profunda de Referencias Duplicadas en POS)
+- **Chequeo Integral Antiduplicados en `VpsSyncService::pullPendingPayments` / `findDuplicateReferenceReason`**:
+  - Además de verificar abonos existentes (`payments`), valida la referencia entrante de pagos web contra pagos iniciales de facturas activas (`sale_payment_details`), movimientos bancarios (`bank_records`), registros Zelle (`zelle_records`) y registros USDT (`usdt_records`) sin interferir con reintentos idempotentes ni con el visor de saldo restante en caja de oficina.
+
 ## [1.10.490] - 2026-12-04
 
 ### Added & Enhanced (Fase 3 Portal Web: Captures Privados, Bancos y Pagos Web en Revisión)
