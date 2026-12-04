@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Bank;
+use App\Models\BankRecord;
 use App\Models\Configuration;
 use App\Models\Currency;
 use App\Models\Customer;
@@ -13,8 +14,10 @@ use App\Models\OrderHistoryLog;
 use App\Models\Payment;
 use App\Models\Product;
 use App\Models\Sale;
+use App\Models\SalePaymentDetail;
 use App\Models\UsdtRecord;
 use App\Models\User;
+use App\Models\ZelleRecord;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -1782,7 +1785,7 @@ class VpsSyncService
                     }
 
                     $existing = Payment::where('deposit_number', $reference)
-                        ->where('status', '!=', 'rejected')
+                        ->whereNotIn('status', ['rejected', 'voided'])
                         ->first();
 
                     if ($existing) {
@@ -1800,7 +1803,17 @@ class VpsSyncService
 
                         $this->acknowledgePendingPayment($subId, [
                             'status' => 'rejected_sync',
-                            'error' => 'El número de referencia ya fue utilizado en el sistema POS.',
+                            'error' => 'El número de referencia ya fue utilizado en otro abono del sistema POS.',
+                        ]);
+                        $rejected++;
+                        continue;
+                    }
+
+                    $duplicateReason = $this->findDuplicateReferenceReason($reference);
+                    if ($duplicateReason !== null) {
+                        $this->acknowledgePendingPayment($subId, [
+                            'status' => 'rejected_sync',
+                            'error' => $duplicateReason,
                         ]);
                         $rejected++;
                         continue;
@@ -1953,6 +1966,41 @@ class VpsSyncService
             Log::error("VPS Sync Exception Pull Pending Payments: " . $e->getMessage());
             return ['success' => false, 'message' => $e->getMessage()];
         }
+    }
+
+    protected function findDuplicateReferenceReason(string $reference): ?string
+    {
+        $usedInInitialSale = SalePaymentDetail::where('reference_number', $reference)
+            ->whereHas('sale', function ($q) {
+                $q->whereNull('deletion_approved_at')
+                    ->whereNotIn('status', ['voided', 'cancelled', 'anulated', 'returned']);
+            })
+            ->exists();
+
+        if ($usedInInitialSale) {
+            return 'El número de referencia ya fue utilizado en el pago inicial de una factura en el POS.';
+        }
+
+        $ledgerChecks = [
+            BankRecord::class => 'El número de referencia ya está registrado en los movimientos bancarios del POS.',
+            ZelleRecord::class => 'El número de referencia ya está registrado en los pagos Zelle del POS.',
+            UsdtRecord::class => 'El número de referencia ya está registrado en los pagos USDT del POS.',
+        ];
+
+        foreach ($ledgerChecks as $modelClass => $message) {
+            $exists = $modelClass::where('reference', $reference)
+                ->where(function ($q) {
+                    $q->whereNull('status')
+                        ->orWhereNotIn('status', ['voided', 'rejected', 'cancelled']);
+                })
+                ->exists();
+
+            if ($exists) {
+                return $message;
+            }
+        }
+
+        return null;
     }
 
     protected function acknowledgePendingPayment(int $submissionId, array $payload): bool
