@@ -1,3 +1,13 @@
+## [1.10.495] - 2026-12-04
+
+### Fixed & Enhanced (Audio Confiable y Notificaciones Distintivas Arriba a la Derecha)
+- **Desbloqueo persistente de audio (`AudioContext` singleton) y suscripción infalible de eventos (`Header\PortalAlerts`)**:
+  - Se corrigió el bloqueo de autoplay del navegador reutilizando un `AudioContext` único desbloqueado en el primer clic/tecla y ejecutando `ctx.resume()` antes de emitir los tonos (más audibles y claramente diferenciados entre Pedido y Pago).
+  - Se persiste el último `order_id` y `payment_id` en sesión por usuario y se refrescan los switches en caliente (`fresh()`) cada 10 s sin perder alertas al cambiar de vista.
+  - Se registran listeners inmediatos + `livewire:init` + `window` con deduplicación para que nunca se pierda una notificación.
+- **Tarjetas flotantes exclusivas arriba a la derecha (`top: 66px; right: 18px`)**:
+  - Totalmente separadas y diferentes de las notificaciones del sistema: **Azul/Índigo con franja dorada (`🛒 NUEVO PEDIDO`)** para pedidos y **Verde Esmeralda con franja amarilla (`💰 PAGO EN REVISIÓN`)** para pagos, con botón directo de acceso.
+
 ## [1.10.494] - 2026-12-04
 
 ### Added & Enhanced (Fase 3.5: Alertas Sonoras Distintas por Usuario y Bandeja de Pagos por Aprobar)

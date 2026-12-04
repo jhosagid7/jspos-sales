@@ -24,68 +24,114 @@ class PortalAlerts extends Component
             return;
         }
 
-        $this->notifyOrders = (bool) ($user->notify_web_orders ?? false);
-        $this->notifyPayments = (bool) ($user->notify_web_payments ?? false);
-        $this->canApprovePayments = $user->can('payments.approve');
+        $this->syncUserFlags($user);
 
-        if ($this->notifyOrders) {
-            $this->lastSeenOrderId = (int) (Order::max('id') ?? 0);
+        $orderKey = "portal_alerts_last_order_{$user->id}";
+        $paymentKey = "portal_alerts_last_payment_{$user->id}";
+
+        if (!session()->has($orderKey)) {
+            $maxOrderId = (int) (Order::max('id') ?? 0);
+            session([$orderKey => $maxOrderId]);
         }
+        $this->lastSeenOrderId = (int) session($orderKey, 0);
+
+        if (!session()->has($paymentKey)) {
+            $maxPaymentId = (int) (Payment::where('status', 'pending')->max('id') ?? 0);
+            session([$paymentKey => $maxPaymentId]);
+        }
+        $this->lastSeenPaymentId = (int) session($paymentKey, 0);
 
         if ($this->notifyPayments || $this->canApprovePayments) {
-            $this->lastSeenPaymentId = (int) (Payment::where('status', 'pending')->max('id') ?? 0);
             $this->pendingPaymentsCount = (int) Payment::where('status', 'pending')->count();
         }
     }
 
+    protected function syncUserFlags($user): void
+    {
+        $this->notifyOrders = (bool) ($user->notify_web_orders ?? false);
+        $this->notifyPayments = (bool) ($user->notify_web_payments ?? false);
+        $this->canApprovePayments = $user->can('payments.approve');
+    }
+
     public function checkAlerts(): void
     {
-        $user = Auth::user();
+        $user = Auth::user()?->fresh();
         if (!$user) {
             return;
         }
+
+        $this->syncUserFlags($user);
 
         if ($this->notifyPayments || $this->canApprovePayments) {
             $this->pendingPaymentsCount = (int) Payment::where('status', 'pending')->count();
         }
 
-        if ($this->notifyOrders) {
-            $newOrder = Order::with('customer:id,name')
-                ->where('id', '>', $this->lastSeenOrderId)
-                ->orderByDesc('id')
-                ->first();
+        $orderKey = "portal_alerts_last_order_{$user->id}";
+        $paymentKey = "portal_alerts_last_payment_{$user->id}";
 
-            if ($newOrder) {
-                $this->lastSeenOrderId = (int) $newOrder->id;
-                $orderRef = $newOrder->order_number ?: ('Orden #' . $newOrder->id);
-                $customerName = $newOrder->customer?->name ?? 'Cliente';
+        if ($this->notifyOrders) {
+            $lastOrder = max($this->lastSeenOrderId, (int) session($orderKey, 0));
+            $newOrders = Order::with('customer:id,name')
+                ->where('id', '>', $lastOrder)
+                ->orderBy('id', 'asc')
+                ->limit(3)
+                ->get();
+
+            if ($newOrders->isNotEmpty()) {
+                $latest = $newOrders->last();
+                $this->lastSeenOrderId = (int) $latest->id;
+                session([$orderKey => $this->lastSeenOrderId]);
+
+                $count = $newOrders->count();
+                $orderRef = $latest->order_number ?: ('Orden #' . $latest->id);
+                $customerName = $latest->customer?->name ?? 'Cliente';
+                $msg = $count > 1
+                    ? "{$count} pedidos nuevos (último: {$orderRef} — {$customerName})"
+                    : "{$orderRef} — {$customerName}";
+
                 $this->dispatch(
                     'portal-alert-event',
+                    eventKey: 'order-' . $latest->id,
                     type: 'order',
-                    title: 'Nuevo Pedido Recibido',
-                    message: "{$orderRef} — {$customerName}",
+                    badge: 'NUEVO PEDIDO',
+                    title: 'Pedido Recibido',
+                    message: $msg,
+                    cta: 'Abrir Pedidos / Ventas',
                     url: route('sales')
                 );
             }
         }
 
         if ($this->notifyPayments) {
-            $newPayment = Payment::with(['sale:id,invoice_number,customer_id', 'sale.customer:id,name'])
+            $lastPayment = max($this->lastSeenPaymentId, (int) session($paymentKey, 0));
+            $newPayments = Payment::with(['sale:id,invoice_number,customer_id', 'sale.customer:id,name'])
                 ->where('status', 'pending')
-                ->where('id', '>', $this->lastSeenPaymentId)
-                ->orderByDesc('id')
-                ->first();
+                ->where('id', '>', $lastPayment)
+                ->orderBy('id', 'asc')
+                ->limit(3)
+                ->get();
 
-            if ($newPayment) {
-                $this->lastSeenPaymentId = (int) $newPayment->id;
-                $customerName = $newPayment->sale?->customer?->name ?? 'Cliente';
-                $methodText = $newPayment->bank ?: strtoupper((string) $newPayment->pay_way);
-                $amtText = number_format((float) $newPayment->amount, 2) . ' ' . ($newPayment->currency ?: 'USD');
+            if ($newPayments->isNotEmpty()) {
+                $latest = $newPayments->last();
+                $this->lastSeenPaymentId = (int) $latest->id;
+                session([$paymentKey => $this->lastSeenPaymentId]);
+
+                $count = $newPayments->count();
+                $customerName = $latest->sale?->customer?->name ?? 'Cliente';
+                $methodText = $latest->bank ?: strtoupper((string) $latest->pay_way);
+                $amtText = number_format((float) $latest->amount, 2) . ' ' . ($latest->currency ?: 'USD');
+                $msg = $count > 1
+                    ? "{$count} pagos nuevos (último: {$customerName} • {$amtText})"
+                    : "{$customerName} • {$methodText} • {$amtText}";
+
                 $this->dispatch(
                     'portal-alert-event',
+                    eventKey: 'payment-' . $latest->id,
                     type: 'payment',
-                    title: 'Nuevo Pago en Revisión',
-                    message: "{$customerName} • {$methodText} • {$amtText}",
+                    badge: 'PAGO EN REVISIÓN',
+                    title: 'Nuevo Comprobante Subido',
+                    message: $msg,
+                    cta: 'Ir a Pagos por Aprobar',
                     url: route('payments.pending.queue')
                 );
             }
