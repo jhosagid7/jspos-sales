@@ -1,3 +1,14 @@
+## [1.10.488] - 2026-12-04
+
+### Added & Enhanced (Fase 1 Portal Web: Sincronización de Facturas, Productos Facturados y Deudas)
+- **Sincronización Automática e Incremental de Facturas (`VpsSyncService::pushInvoices` / `formatSaleForInvoiceSync`, `SyncVpsOrdersCommand`, `Kernel.php` cada 5 min)**:
+  - Envía por lotes hacia el portal web (`jspedidos`) todas las facturas a crédito con deuda pendiente de cualquier antigüedad más todas las facturas pagas/contado de los últimos 12 meses (y cualquier factura modificada recientemente).
+  - Incluye detalle de productos facturados (`items`), abonos registrados (`payments`), devoluciones (`returned_usd`), notas de débito, cálculo exacto de deuda real en USD (`debt_usd`) y monto **"En revisión"** (`pending_usd`) para pagos pendientes de aprobación administrativa.
+- **Actualización Instantánea No Bloqueante (`VpsSyncService::pushSingleInvoiceSafe`)**:
+  - Se dispara automáticamente al emitir factura (`Sales`), aprobar anulación de venta (`SalesReport`), registrar/aprobar/rechazar/eliminar/anular abonos (`PartialPayment`, `AccountsReceivableReport`, `Api\PaymentController`, `Api\Vip\PaymentController`), anular notas de débito y aprobar devoluciones.
+- **Aislamiento Multi-Cliente y Cero Consola (`VpsSyncService::isEnabled`)**:
+  - En instalaciones donde no está configurado `VPS_SYNC_URL` / `VPS_SYNC_TOKEN`, no se ejecuta ninguna petición HTTP ni tarea de sincronización. La carga inicial y actualización incremental se ejecutan automáticamente vía Scheduler tras actualizar el sistema.
+
 ## [1.10.487] - 2026-12-03
 
 ### Added & Enhanced (Sincronización Bidireccional Automática con JSBolsas Pro)
