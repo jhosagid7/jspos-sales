@@ -171,6 +171,17 @@
                                     @error('customer.dispatch_route_id') <br><span class="text-danger">{{ $message }}</span> @enderror
                                 </div>
 
+                                <div class="col-sm-6 mt-3 d-flex align-items-center">
+                                    <div class="form-check form-switch">
+                                        <input wire:model="customer.can_upload_payments" class="form-check-input" type="checkbox" id="canUploadPaymentsSwitch">
+                                        <label class="form-check-label" for="canUploadPaymentsSwitch">
+                                            <strong>💳 Permitir Subir Pagos en Portal Web</strong>
+                                            <small class="d-block text-muted">Apagado por defecto. Solo pagos electrónicos con referencia y capture (en revisión; nunca efectivo).</small>
+                                        </label>
+                                    </div>
+                                    @error('customer.can_upload_payments') <br><span class="text-danger">{{ $message }}</span> @enderror
+                                </div>
+
                             </div>
                         </div>
                     </div>

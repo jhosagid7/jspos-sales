@@ -48,6 +48,7 @@ class Customer extends Authenticatable
         'email_notify_payments',
         'wa_dispatch_mode',
         'email_dispatch_mode',
+        'can_upload_payments',
     ];
 
     /**
@@ -70,6 +71,7 @@ class Customer extends Authenticatable
         'whatsapp_notify_payments' => 'boolean',
         'email_notify_sales' => 'boolean',
         'email_notify_payments' => 'boolean',
+        'can_upload_payments' => 'boolean',
     ];
 
     public function setNameAttribute($value)

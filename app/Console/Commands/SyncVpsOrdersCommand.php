@@ -10,12 +10,12 @@ class SyncVpsOrdersCommand extends Command
     /**
      * The name and signature of the console command.
      */
-    protected $signature = 'vps:sync {--push-catalog : Subir catálogo al VPS} {--push-images : Subir imágenes de productos al VPS} {--push-customers : Subir clientes al VPS} {--push-admins : Subir administradores al VPS} {--push-sellers : Subir vendedores (foráneos y de oficina) al VPS} {--push-invoices : Subir facturas, productos facturados y deudas al VPS} {--full-invoices : Forzar sincronización completa de facturas al VPS} {--pull-orders : Descargar pedidos pendientes}';
+    protected $signature = 'vps:sync {--push-catalog : Subir catálogo al VPS} {--push-images : Subir imágenes de productos al VPS} {--push-customers : Subir clientes al VPS} {--push-admins : Subir administradores al VPS} {--push-sellers : Subir vendedores (foráneos y de oficina) al VPS} {--push-invoices : Subir facturas, productos facturados y deudas al VPS} {--full-invoices : Forzar sincronización completa de facturas al VPS} {--push-payment-methods : Subir bancos, monedas y tasas al VPS} {--push-receipts : Subir comprobantes/captures de pagos al VPS} {--full-receipts : Forzar re-subida completa de captures de pagos al VPS} {--pull-payments : Descargar pagos en revisión enviados desde el portal web} {--pull-orders : Descargar pedidos pendientes}';
 
     /**
      * The console command description.
      */
-    protected $description = 'Sincronizar catálogo, clientes, administradores, facturas y órdenes con el servidor VPS de pedidos';
+    protected $description = 'Sincronizar catálogo, clientes, administradores, facturas, pagos y órdenes con el servidor VPS de pedidos';
 
     /**
      * Execute the console command.
@@ -36,9 +36,24 @@ class SyncVpsOrdersCommand extends Command
         $pushSellers = $this->option('push-sellers');
         $pushInvoices = $this->option('push-invoices');
         $fullInvoices = (bool) $this->option('full-invoices');
+        $pushPaymentMethods = $this->option('push-payment-methods');
+        $pushReceipts = $this->option('push-receipts');
+        $fullReceipts = (bool) $this->option('full-receipts');
+        $pullPayments = $this->option('pull-payments');
         $pullOrders = $this->option('pull-orders');
 
-        $runAll = !$pushCatalog && !$pushImages && !$pushCustomers && !$pushAdmins && !$pushSellers && !$pushInvoices && !$fullInvoices && !$pullOrders;
+        $runAll = !$pushCatalog
+            && !$pushImages
+            && !$pushCustomers
+            && !$pushAdmins
+            && !$pushSellers
+            && !$pushInvoices
+            && !$fullInvoices
+            && !$pushPaymentMethods
+            && !$pushReceipts
+            && !$fullReceipts
+            && !$pullPayments
+            && !$pullOrders;
 
         if ($runAll || $pushCatalog) {
             $this->line("1. Subiendo catálogo de productos...");
@@ -100,6 +115,26 @@ class SyncVpsOrdersCommand extends Command
             }
         }
 
+        if ($runAll || $pushPaymentMethods) {
+            $this->line("3.2 Subiendo bancos, monedas y tasas al VPS...");
+            $res = $syncService->pushPaymentMethods();
+            if ($res['success']) {
+                $this->info("✓ Métodos de pago sincronizados (" . ($res['banks'] ?? 0) . " bancos, " . ($res['currencies'] ?? 0) . " monedas).");
+            } else {
+                $this->error("✗ Error en métodos de pago: " . ($res['message'] ?? 'Desconocido'));
+            }
+        }
+
+        if ($pushReceipts || $fullReceipts) {
+            $this->line("3.3 Subiendo comprobantes/captures de pagos al VPS...");
+            $res = $syncService->pushPaymentReceipts($fullReceipts);
+            if ($res['success']) {
+                $this->info("✓ Captures subidos: " . ($res['uploaded'] ?? 0) . " (Omitidos: " . ($res['skipped'] ?? 0) . ", Fallidos: " . ($res['failed'] ?? 0) . ")");
+            } else {
+                $this->error("✗ Error subiendo captures: " . ($res['message'] ?? 'Desconocido'));
+            }
+        }
+
         if ($runAll || $pullOrders) {
             $this->line("4. Descargando pedidos pendientes del VPS...");
             $res = $syncService->pullPendingOrders();
@@ -107,6 +142,16 @@ class SyncVpsOrdersCommand extends Command
                 $this->info("✓ Pedidos descargados e ingresados: " . ($res['ingested_orders'] ?? 0));
             } else {
                 $this->error("✗ Error descargando pedidos: " . ($res['message'] ?? 'Desconocido'));
+            }
+        }
+
+        if ($runAll || $pullPayments) {
+            $this->line("4.1 Descargando pagos en revisión del VPS...");
+            $res = $syncService->pullPendingPayments();
+            if ($res['success']) {
+                $this->info("✓ Pagos en revisión descargados: " . ($res['ingested_payments'] ?? 0) . " (Rechazados: " . ($res['rejected_payments'] ?? 0) . ")");
+            } else {
+                $this->error("✗ Error descargando pagos: " . ($res['message'] ?? 'Desconocido'));
             }
         }
 

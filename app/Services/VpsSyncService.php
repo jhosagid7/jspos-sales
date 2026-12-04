@@ -2,21 +2,29 @@
 
 namespace App\Services;
 
+use App\Models\Bank;
+use App\Models\Configuration;
+use App\Models\Currency;
 use App\Models\Customer;
+use App\Models\ExchangeRateHistory;
 use App\Models\Order;
 use App\Models\OrderDetail;
 use App\Models\OrderHistoryLog;
+use App\Models\Payment;
 use App\Models\Product;
-use App\Models\Configuration;
 use App\Models\Sale;
+use App\Models\UsdtRecord;
 use App\Models\User;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 class VpsSyncService
 {
+    protected const INVOICES_SYNC_SCHEMA_VERSION = 2;
+
     protected string $baseUrl;
     protected ?string $token;
 
@@ -196,6 +204,7 @@ class VpsSyncService
             'address' => $c->address,
             'city' => $c->city,
             'seller_id' => $c->seller_id,
+            'can_upload_payments' => (bool) ($c->can_upload_payments ?? false),
             'dispatch_route' => $activeRoute ? [
                 'name' => $activeRoute->name,
                 'route_type' => $activeRoute->route_type,
@@ -1025,12 +1034,128 @@ class VpsSyncService
     }
 
     /**
+     * Normalize a POS receipt path relative to storage/app/public and validate safe path segments.
+     */
+    protected function normalizeReceiptRelativePath(?string $raw): ?string
+    {
+        if ($raw === null) {
+            return null;
+        }
+
+        $clean = str_replace('\\', '/', trim($raw));
+        $clean = ltrim($clean, '/');
+
+        foreach (['public/', 'storage/'] as $prefix) {
+            if (str_starts_with($clean, $prefix)) {
+                $clean = substr($clean, strlen($prefix));
+            }
+        }
+        $clean = ltrim($clean, '/');
+
+        if ($clean === '' || str_contains($clean, "\0")) {
+            return null;
+        }
+
+        $segments = explode('/', $clean);
+        foreach ($segments as $segment) {
+            if ($segment === '' || $segment === '.' || $segment === '..') {
+                return null;
+            }
+            if (!preg_match('/^[A-Za-z0-9_\-\.]+$/', $segment)) {
+                return null;
+            }
+        }
+
+        return implode('/', $segments);
+    }
+
+    protected function extractPaymentDetailReceiptPath($detail): ?string
+    {
+        foreach ([
+            $detail->bankRecord?->image_path,
+            $detail->zelleRecord?->image_path,
+            $detail->usdtRecord?->image_path,
+        ] as $candidate) {
+            $normalized = $this->normalizeReceiptRelativePath($candidate);
+            if ($normalized !== null) {
+                return $normalized;
+            }
+        }
+
+        return null;
+    }
+
+    protected function extractPaymentReceiptPath(Payment $payment): ?string
+    {
+        foreach ([
+            $payment->bank_image,
+            $payment->zelle_image,
+            $payment->bankRecord?->image_path,
+            $payment->zelleRecord?->image_path,
+            $payment->usdtRecord?->image_path,
+        ] as $candidate) {
+            $normalized = $this->normalizeReceiptRelativePath($candidate);
+            if ($normalized !== null) {
+                return $normalized;
+            }
+        }
+
+        return null;
+    }
+
+    protected function resolveLocalReceiptFile(string $relativePath): ?string
+    {
+        foreach ([
+            storage_path('app/public/' . $relativePath),
+            public_path('storage/' . $relativePath),
+        ] as $candidate) {
+            if (is_file($candidate)) {
+                return $candidate;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Option 1 scope: all unpaid credit invoices + all paid/cash invoices from the last 12 months (+ recent 24h edits).
+     */
+    protected function buildOptionOneInvoiceQuery(): \Illuminate\Database\Eloquent\Builder
+    {
+        $cutoffPaid = now()->subMonths(12);
+        $cutoffRecentTouch = now()->subHours(24);
+
+        return Sale::query()
+            ->whereNotNull('customer_id')
+            ->where(function ($q) use ($cutoffPaid, $cutoffRecentTouch) {
+                $q->where(function ($unpaid) {
+                    $unpaid->where('type', 'credit')
+                        ->whereNotIn('status', ['paid', 'voided', 'cancelled', 'anulated', 'returned'])
+                        ->whereNull('deletion_approved_at');
+                })
+                ->orWhere('created_at', '>=', $cutoffPaid)
+                ->orWhere('updated_at', '>=', $cutoffRecentTouch);
+            });
+    }
+
+    /**
      * Format a POS Sale (with details, payments, paymentDetails, returns, debitNotes)
      * into the VPS customer invoice sync payload using exact USD settlement/debt math.
      */
     public function formatSaleForInvoiceSync(Sale $sale): array
     {
-        $sale->loadMissing(['customer', 'details.product', 'payments', 'paymentDetails', 'returns', 'debitNotes']);
+        $sale->loadMissing([
+            'customer',
+            'details.product',
+            'payments.bankRecord',
+            'payments.zelleRecord',
+            'payments.usdtRecord',
+            'paymentDetails.bankRecord',
+            'paymentDetails.zelleRecord',
+            'paymentDetails.usdtRecord',
+            'returns',
+            'debitNotes',
+        ]);
 
         $saleRate = ((float) ($sale->primary_exchange_rate ?? 0) > 0)
             ? (float) $sale->primary_exchange_rate
@@ -1136,6 +1261,7 @@ class VpsSyncService
                 'reference' => $detail->reference_number,
                 'status' => 'approved',
                 'rejection_reason' => null,
+                'receipt_path' => $this->extractPaymentDetailReceiptPath($detail),
                 'payment_date' => $sale->created_at ? Carbon::parse($sale->created_at)->toIso8601String() : now()->toIso8601String(),
             ];
         }
@@ -1161,6 +1287,7 @@ class VpsSyncService
                 'reference' => $p->deposit_number,
                 'status' => $pStatus,
                 'rejection_reason' => $p->rejection_reason,
+                'receipt_path' => $this->extractPaymentReceiptPath($p),
                 'payment_date' => $p->payment_date
                     ? Carbon::parse($p->payment_date)->toIso8601String()
                     : ($p->created_at ? Carbon::parse($p->created_at)->toIso8601String() : now()->toIso8601String()),
@@ -1205,20 +1332,12 @@ class VpsSyncService
         $state = file_exists($stateFile) ? (json_decode((string) @file_get_contents($stateFile), true) ?: []) : [];
         $syncStartedAt = now()->toIso8601String();
 
-        $cutoffPaid = now()->subMonths(12);
-        $cutoffRecentTouch = now()->subHours(24);
+        // Automatically backfill once on first sync after upgrading to v1.10.490 (receipt_path support)
+        if (!$full && ((int) ($state['schema_version'] ?? 1)) < self::INVOICES_SYNC_SCHEMA_VERSION) {
+            $full = true;
+        }
 
-        $query = Sale::query()
-            ->whereNotNull('customer_id')
-            ->where(function ($q) use ($cutoffPaid, $cutoffRecentTouch) {
-                $q->where(function ($unpaid) {
-                    $unpaid->where('type', 'credit')
-                        ->whereNotIn('status', ['paid', 'voided', 'cancelled', 'anulated', 'returned'])
-                        ->whereNull('deletion_approved_at');
-                })
-                ->orWhere('created_at', '>=', $cutoffPaid)
-                ->orWhere('updated_at', '>=', $cutoffRecentTouch);
-            });
+        $query = $this->buildOptionOneInvoiceQuery();
 
         if (!$full && !empty($state['last_synced_at'])) {
             try {
@@ -1237,7 +1356,18 @@ class VpsSyncService
         $totalSynced = 0;
 
         try {
-            $query->with(['customer', 'details.product', 'payments', 'paymentDetails', 'returns', 'debitNotes'])
+            $query->with([
+                'customer',
+                'details.product',
+                'payments.bankRecord',
+                'payments.zelleRecord',
+                'payments.usdtRecord',
+                'paymentDetails.bankRecord',
+                'paymentDetails.zelleRecord',
+                'paymentDetails.usdtRecord',
+                'returns',
+                'debitNotes',
+            ])
                 ->orderBy('id')
                 ->chunkById(100, function ($salesChunk) use (&$totalSynced) {
                     $payload = $salesChunk->map(fn (Sale $sale) => $this->formatSaleForInvoiceSync($sale))->values()->all();
@@ -1253,6 +1383,7 @@ class VpsSyncService
                     $totalSynced += count($payload);
                 });
 
+            $state['schema_version'] = self::INVOICES_SYNC_SCHEMA_VERSION;
             $state['last_synced_at'] = $syncStartedAt;
             $state['last_synced_count'] = $totalSynced;
             @file_put_contents($stateFile, json_encode($state, JSON_PRETTY_PRINT));
@@ -1281,8 +1412,18 @@ class VpsSyncService
             return ['success' => true, 'count' => 0];
         }
 
-        $sale = Sale::with(['customer', 'details.product', 'payments', 'paymentDetails', 'returns', 'debitNotes'])
-            ->find($saleId);
+        $sale = Sale::with([
+            'customer',
+            'details.product',
+            'payments.bankRecord',
+            'payments.zelleRecord',
+            'payments.usdtRecord',
+            'paymentDetails.bankRecord',
+            'paymentDetails.zelleRecord',
+            'paymentDetails.usdtRecord',
+            'returns',
+            'debitNotes',
+        ])->find($saleId);
 
         if (!$sale || !$sale->customer_id) {
             return ['success' => true, 'count' => 0];
@@ -1335,5 +1476,502 @@ class VpsSyncService
         }
 
         return ['success' => false, 'message' => $response->body()];
+    }
+
+    /**
+     * Push active banks, currencies, and latest BCV/Binance rates to the VPS portal.
+     */
+    public function pushPaymentMethods(): array
+    {
+        if (!$this->isConfigured()) {
+            return ['success' => false, 'message' => 'Sincronización con portal web no configurada (VPS_SYNC_URL / VPS_SYNC_TOKEN).'];
+        }
+
+        $banks = Bank::where('state', true)
+            ->orderBy('sort')
+            ->orderBy('id')
+            ->get()
+            ->map(function (Bank $b) {
+                return [
+                    'id' => (int) $b->id,
+                    'name' => $b->name,
+                    'currency_code' => $b->currency_code ?: 'VED',
+                    'account_holder' => $b->account_holder,
+                    'account_number' => $b->account_number,
+                    'cedula' => $b->cedula,
+                    'phone' => $b->phone,
+                    'is_active' => (bool) $b->state,
+                    'sort' => (int) ($b->sort ?? 0),
+                ];
+            })
+            ->values()
+            ->all();
+
+        $currencies = Currency::orderBy('id')
+            ->get()
+            ->map(function (Currency $c) {
+                return [
+                    'id' => (int) $c->id,
+                    'code' => $c->code,
+                    'name' => $c->name,
+                    'symbol' => $c->symbol,
+                    'exchange_rate' => (float) $c->exchange_rate,
+                    'is_primary' => (bool) $c->is_primary,
+                ];
+            })
+            ->values()
+            ->all();
+
+        $config = Configuration::first();
+        $bcvRate = (float) (ExchangeRateHistory::where('rate_type', 'BCV')->orderByDesc('created_at')->value('rate') ?? ($config->bcv_rate ?? 0));
+        $binanceRate = (float) (ExchangeRateHistory::where('rate_type', 'BinanceReal')->orderByDesc('created_at')->value('rate') ?? ($config->binance_rate ?? 0));
+
+        try {
+            $response = Http::withHeaders([
+                'X-Sync-Token' => $this->token,
+                'Accept' => 'application/json',
+            ])->timeout(30)->post("{$this->baseUrl}/api/sync/payment-methods", [
+                'full' => true,
+                'banks' => $banks,
+                'currencies' => $currencies,
+                'bcv_rate' => $bcvRate > 0 ? $bcvRate : null,
+                'binance_rate' => $binanceRate > 0 ? $binanceRate : null,
+            ]);
+
+            if ($response->successful()) {
+                return [
+                    'success' => true,
+                    'banks' => count($banks),
+                    'currencies' => count($currencies),
+                    'data' => $response->json(),
+                ];
+            }
+
+            Log::error("VPS Sync Error PaymentMethods: " . $response->body());
+            return ['success' => false, 'message' => $response->body()];
+        } catch (\Throwable $e) {
+            Log::error("VPS Sync Exception PaymentMethods: " . $e->getMessage());
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Upload a single payment receipt file to private storage on the VPS portal.
+     */
+    public function uploadReceiptFile(string $localPath, string $relativePath): array
+    {
+        if (!$this->isConfigured()) {
+            return ['success' => false, 'message' => 'Sincronización con portal web no configurada (VPS_SYNC_URL / VPS_SYNC_TOKEN).'];
+        }
+
+        $cleanRelPath = $this->normalizeReceiptRelativePath($relativePath);
+        if ($cleanRelPath === null || !is_file($localPath)) {
+            return ['success' => false, 'message' => "Comprobante local inválido o inaccesible: {$relativePath}"];
+        }
+
+        $ext = strtolower(pathinfo($localPath, PATHINFO_EXTENSION));
+        $size = (int) @filesize($localPath);
+        if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'pdf'], true) || $size <= 0 || $size > 10 * 1024 * 1024) {
+            return ['success' => false, 'message' => "Formato o tamaño no permitido para comprobante: {$cleanRelPath}"];
+        }
+
+        try {
+            $response = Http::withHeaders([
+                'X-Sync-Token' => $this->token,
+                'Accept' => 'application/json',
+            ])->timeout(30)->attach(
+                'file',
+                file_get_contents($localPath),
+                basename($cleanRelPath)
+            )->post("{$this->baseUrl}/api/sync/upload-receipt", [
+                'relative_path' => $cleanRelPath,
+            ]);
+
+            if ($response->successful()) {
+                return ['success' => true, 'relative_path' => $cleanRelPath, 'data' => $response->json()];
+            }
+
+            return ['success' => false, 'message' => $response->body()];
+        } catch (\Throwable $e) {
+            Log::warning("VPS Sync Exception uploadReceiptFile ({$cleanRelPath}): " . $e->getMessage());
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Incrementally upload payment receipts matching Option 1 invoices (batch cap per run).
+     */
+    public function pushPaymentReceipts(bool $full = false, int $maxPerRun = 80): array
+    {
+        if (!$this->isConfigured()) {
+            return ['success' => false, 'message' => 'Sincronización con portal web no configurada (VPS_SYNC_URL / VPS_SYNC_TOKEN).'];
+        }
+
+        $stateFile = storage_path('app/vps_receipts_synced.json');
+        $state = file_exists($stateFile) ? (json_decode((string) @file_get_contents($stateFile), true) ?: []) : [];
+
+        $uploaded = 0;
+        $skipped = 0;
+        $failed = 0;
+        $seenPaths = [];
+
+        try {
+            $sales = $this->buildOptionOneInvoiceQuery()
+                ->with([
+                    'payments.bankRecord',
+                    'payments.zelleRecord',
+                    'payments.usdtRecord',
+                    'paymentDetails.bankRecord',
+                    'paymentDetails.zelleRecord',
+                    'paymentDetails.usdtRecord',
+                ])
+                ->orderByDesc('id')
+                ->lazy(200);
+
+            foreach ($sales as $sale) {
+                $candidatePaths = [];
+
+                foreach ($sale->paymentDetails as $detail) {
+                    $relPath = $this->extractPaymentDetailReceiptPath($detail);
+                    if ($relPath !== null) {
+                        $candidatePaths[] = $relPath;
+                    }
+                }
+
+                foreach ($sale->payments as $payment) {
+                    if (strtolower(trim((string) ($payment->status ?? 'pending'))) === 'voided') {
+                        continue;
+                    }
+                    $relPath = $this->extractPaymentReceiptPath($payment);
+                    if ($relPath !== null) {
+                        $candidatePaths[] = $relPath;
+                    }
+                }
+
+                foreach ($candidatePaths as $relPath) {
+                    if (isset($seenPaths[$relPath])) {
+                        continue;
+                    }
+                    $seenPaths[$relPath] = true;
+
+                    $localPath = $this->resolveLocalReceiptFile($relPath);
+                    if ($localPath === null) {
+                        $skipped++;
+                        continue;
+                    }
+
+                    $ext = strtolower(pathinfo($localPath, PATHINFO_EXTENSION));
+                    $size = (int) @filesize($localPath);
+                    if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'pdf'], true) || $size <= 0 || $size > 10 * 1024 * 1024) {
+                        $skipped++;
+                        continue;
+                    }
+
+                    $mtime = (int) @filemtime($localPath);
+                    if (!$full && ($state[$relPath] ?? null) === $mtime) {
+                        $skipped++;
+                        continue;
+                    }
+
+                    $res = $this->uploadReceiptFile($localPath, $relPath);
+                    if ($res['success']) {
+                        $state[$relPath] = $mtime;
+                        $uploaded++;
+                        if ($uploaded % 10 === 0) {
+                            @file_put_contents($stateFile, json_encode($state));
+                        }
+                    } else {
+                        $failed++;
+                    }
+
+                    if ($maxPerRun > 0 && $uploaded >= $maxPerRun) {
+                        break 2;
+                    }
+                }
+            }
+
+            @file_put_contents($stateFile, json_encode($state));
+
+            if ($uploaded > 0 || $failed > 0) {
+                Log::info("VPS Sync Captures: Subidos={$uploaded}, Omitidos={$skipped}, Fallidos={$failed}");
+            }
+
+            return [
+                'success' => true,
+                'uploaded' => $uploaded,
+                'skipped' => $skipped,
+                'failed' => $failed,
+            ];
+        } catch (\Throwable $e) {
+            @file_put_contents($stateFile, json_encode($state));
+            Log::error("VPS Sync Exception pushPaymentReceipts: " . $e->getMessage());
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Pull pending web payment submissions into POS as status='pending' for admin verification.
+     */
+    public function pullPendingPayments(): array
+    {
+        if (!$this->isConfigured()) {
+            return ['success' => false, 'message' => 'Sincronización con portal web no configurada (VPS_SYNC_URL / VPS_SYNC_TOKEN).'];
+        }
+
+        try {
+            $response = Http::withHeaders([
+                'X-Sync-Token' => $this->token,
+                'Accept' => 'application/json',
+            ])->timeout(30)->get("{$this->baseUrl}/api/sync/payments/pending");
+
+            if (!$response->successful()) {
+                Log::error("VPS Sync Error Pull Pending Payments: " . $response->body());
+                return ['success' => false, 'message' => $response->body()];
+            }
+
+            $rows = $response->json('payments', []);
+            if (empty($rows)) {
+                return ['success' => true, 'ingested_payments' => 0, 'rejected_payments' => 0];
+            }
+
+            $receiptsStateFile = storage_path('app/vps_receipts_synced.json');
+            $receiptsState = file_exists($receiptsStateFile) ? (json_decode((string) @file_get_contents($receiptsStateFile), true) ?: []) : [];
+
+            $ingested = 0;
+            $rejected = 0;
+
+            foreach ($rows as $sub) {
+                $subId = (int) ($sub['id'] ?? 0);
+                if ($subId <= 0) {
+                    continue;
+                }
+
+                try {
+                    $method = strtolower(trim((string) ($sub['method'] ?? '')));
+                    $saleId = (int) ($sub['invoice_id'] ?? 0);
+                    $customerId = (int) ($sub['customer_id'] ?? 0);
+                    $reference = trim((string) ($sub['reference'] ?? ''));
+                    $amount = round((float) ($sub['amount'] ?? 0), 2);
+                    $currencyCode = strtoupper(trim((string) ($sub['currency'] ?? 'USD')));
+
+                    if (!in_array($method, ['bank', 'zelle', 'usdt'], true)) {
+                        $this->acknowledgePendingPayment($subId, [
+                            'status' => 'rejected_sync',
+                            'error' => 'Método de pago no permitido (no se aceptan pagos en efectivo por portal web).',
+                        ]);
+                        $rejected++;
+                        continue;
+                    }
+
+                    $sale = Sale::with('customer')->find($saleId);
+                    $saleStatus = $sale ? strtolower(trim((string) ($sale->status ?? ''))) : '';
+                    if (
+                        !$sale
+                        || (int) $sale->customer_id !== $customerId
+                        || $sale->deletion_approved_at !== null
+                        || in_array($saleStatus, ['voided', 'cancelled', 'anulated', 'returned'], true)
+                        || $amount <= 0
+                        || $reference === ''
+                    ) {
+                        $this->acknowledgePendingPayment($subId, [
+                            'status' => 'rejected_sync',
+                            'error' => 'Factura inválida, anulada o datos del pago incompletos en POS.',
+                        ]);
+                        $rejected++;
+                        continue;
+                    }
+
+                    $existing = Payment::where('deposit_number', $reference)
+                        ->where('status', '!=', 'rejected')
+                        ->first();
+
+                    if ($existing) {
+                        $existingImg = (string) ($existing->bank_image ?: $existing->zelle_image ?: '');
+                        if ((int) $existing->sale_id === $sale->id && str_contains($existingImg, "web_{$subId}_")) {
+                            $this->acknowledgePendingPayment($subId, [
+                                'status' => 'synced',
+                                'pos_payment_id' => $existing->id,
+                                'pos_receipt_path' => $existingImg !== '' ? $existingImg : null,
+                            ]);
+                            $this->pushSingleInvoice($sale->id);
+                            $ingested++;
+                            continue;
+                        }
+
+                        $this->acknowledgePendingPayment($subId, [
+                            'status' => 'rejected_sync',
+                            'error' => 'El número de referencia ya fue utilizado en el sistema POS.',
+                        ]);
+                        $rejected++;
+                        continue;
+                    }
+
+                    $receiptRes = Http::withHeaders([
+                        'X-Sync-Token' => $this->token,
+                    ])->timeout(30)->get("{$this->baseUrl}/api/sync/payments/{$subId}/receipt");
+
+                    if (in_array($receiptRes->status(), [404, 422], true)) {
+                        $this->acknowledgePendingPayment($subId, [
+                            'status' => 'rejected_sync',
+                            'error' => 'El comprobante adjunto no está disponible en el portal.',
+                        ]);
+                        $rejected++;
+                        continue;
+                    }
+
+                    $bytes = $receiptRes->body();
+                    if (!$receiptRes->successful() || $bytes === '') {
+                        Log::warning("VPS Sync PullPayment #{$subId}: HTTP {$receiptRes->status()} descargando comprobante; se reintentará.");
+                        continue;
+                    }
+
+                    $folder = ($method === 'usdt')
+                        ? 'usdt_receipts'
+                        : (($method === 'zelle') ? 'zelle_receipts' : 'bank_receipts');
+
+                    $ext = strtolower(pathinfo((string) ($sub['receipt_path'] ?? ''), PATHINFO_EXTENSION));
+                    if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'pdf'], true)) {
+                        $ext = 'jpg';
+                    }
+
+                    $uuidSlug = preg_replace('/[^A-Za-z0-9]/', '', (string) ($sub['submission_uuid'] ?? ''));
+                    $fileName = 'web_' . $subId . '_' . ($uuidSlug !== '' ? substr($uuidSlug, 0, 16) : uniqid()) . '.' . $ext;
+                    $localRelPath = $folder . '/' . $fileName;
+
+                    if (!Storage::disk('public')->put($localRelPath, $bytes)) {
+                        Log::error("VPS Sync PullPayment #{$subId}: No se pudo guardar el archivo local {$localRelPath}.");
+                        continue;
+                    }
+
+                    DB::beginTransaction();
+                    try {
+                        $primaryCurrency = Currency::where('is_primary', true)->first();
+                        $paymentCurrency = Currency::where('code', $currencyCode)->first();
+                        $primaryRate = ($primaryCurrency && (float) $primaryCurrency->exchange_rate > 0)
+                            ? (float) $primaryCurrency->exchange_rate
+                            : 1.0;
+                        $exchangeRate = ((float) ($sub['exchange_rate'] ?? 0) > 0)
+                            ? (float) $sub['exchange_rate']
+                            : (($paymentCurrency && (float) $paymentCurrency->exchange_rate > 0) ? (float) $paymentCurrency->exchange_rate : 1.0);
+
+                        $userId = null;
+                        if (($sub['submitted_by_type'] ?? '') === 'seller' && !empty($sub['submitted_by_id'])) {
+                            $candidateUserId = (int) $sub['submitted_by_id'];
+                            if (User::where('id', $candidateUserId)->exists()) {
+                                $userId = $candidateUserId;
+                            }
+                        }
+                        $userId = $userId ?: ($sale->seller_id ?: ($sale->user_id ?: (User::min('id') ?: 1)));
+
+                        $bankModel = !empty($sub['bank_id']) ? Bank::find((int) $sub['bank_id']) : null;
+                        $bankName = $method === 'bank'
+                            ? ($bankModel?->name ?: ($sub['bank_name'] ?: 'Banco'))
+                            : ($method === 'zelle'
+                                ? ($sub['bank_name'] ?: 'ZELLE')
+                                : ($bankModel?->name ?: ($sub['bank_name'] ?: 'USDT BINANCE')));
+
+                        $payWay = ($method === 'bank') ? 'deposit' : $method;
+                        $paymentDateStr = !empty($sub['payment_date'])
+                            ? Carbon::parse($sub['payment_date'])->toDateString()
+                            : now()->toDateString();
+                        $issuerName = trim((string) ($sub['issuer_name'] ?? ''))
+                            ?: (trim((string) ($sub['submitted_by_name'] ?? '')) ?: ($sale->customer?->name ?? 'Portal Web'));
+
+                        // NEVER create a BankRecord for pending payments (BankRecord::booted triggers treasury balance recalc)
+                        $usdtRecordId = null;
+                        if ($method === 'usdt') {
+                            $usdtRecord = UsdtRecord::create([
+                                'sender_name' => $issuerName,
+                                'usdt_date' => $paymentDateStr,
+                                'amount' => $amount,
+                                'reference' => $reference,
+                                'image_path' => $localRelPath,
+                                'status' => 'used',
+                                'remaining_balance' => 0,
+                                'customer_id' => $sale->customer_id,
+                                'sale_id' => $sale->id,
+                                'invoice_total' => $sale->total,
+                            ]);
+                            $usdtRecordId = $usdtRecord->id;
+                        }
+
+                        $payment = Payment::create([
+                            'user_id' => $userId,
+                            'sale_id' => $sale->id,
+                            'amount' => $amount,
+                            'currency' => $currencyCode,
+                            'exchange_rate' => $exchangeRate,
+                            'primary_exchange_rate' => $primaryRate,
+                            'pay_way' => $payWay,
+                            'type' => 'pay',
+                            'status' => 'pending',
+                            'bank' => $bankName,
+                            'account_number' => $bankModel?->account_number,
+                            'deposit_number' => $reference,
+                            'payment_date' => $paymentDateStr,
+                            'issuer_name' => $issuerName,
+                            'bank_image' => ($method === 'bank') ? $localRelPath : null,
+                            'zelle_image' => ($method === 'zelle' || $method === 'usdt') ? $localRelPath : null,
+                            'usdt_record_id' => $usdtRecordId,
+                        ]);
+
+                        DB::commit();
+                    } catch (\Throwable $txErr) {
+                        DB::rollBack();
+                        throw $txErr;
+                    }
+
+                    $storedFullPath = storage_path('app/public/' . $localRelPath);
+                    if (is_file($storedFullPath)) {
+                        $receiptsState[$localRelPath] = (int) @filemtime($storedFullPath);
+                    }
+
+                    $this->acknowledgePendingPayment($subId, [
+                        'status' => 'synced',
+                        'pos_payment_id' => $payment->id,
+                        'pos_receipt_path' => $localRelPath,
+                    ]);
+
+                    $this->pushSingleInvoice($sale->id);
+                    $ingested++;
+                } catch (\Throwable $rowErr) {
+                    Log::error("VPS Sync Error ingresando pago web #{$subId}: " . $rowErr->getMessage());
+                }
+            }
+
+            if ($ingested > 0) {
+                @file_put_contents($receiptsStateFile, json_encode($receiptsState));
+                Log::info("VPS Sync: Pagos web en revisión ingresados al POS ({$ingested}).");
+            }
+
+            return [
+                'success' => true,
+                'ingested_payments' => $ingested,
+                'rejected_payments' => $rejected,
+            ];
+        } catch (\Throwable $e) {
+            Log::error("VPS Sync Exception Pull Pending Payments: " . $e->getMessage());
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+    }
+
+    protected function acknowledgePendingPayment(int $submissionId, array $payload): bool
+    {
+        try {
+            $res = Http::withHeaders([
+                'X-Sync-Token' => $this->token,
+                'Accept' => 'application/json',
+            ])->timeout(15)->post("{$this->baseUrl}/api/sync/payments/{$submissionId}/ack", $payload);
+
+            if (!$res->successful()) {
+                Log::warning("VPS Sync ACK Payment #{$submissionId} HTTP {$res->status()}: " . $res->body());
+                return false;
+            }
+
+            return true;
+        } catch (\Throwable $e) {
+            Log::warning("VPS Sync ACK Payment #{$submissionId} Exception: " . $e->getMessage());
+            return false;
+        }
     }
 }

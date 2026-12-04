@@ -63,6 +63,7 @@ class Customers extends Component
         'customer.email_dispatch_mode' => 'nullable|in:auto,manual',
         'customer.wallet_balance' => 'nullable|numeric|min:0',
         'customer.dispatch_route_id' => 'nullable|integer',
+        'customer.can_upload_payments' => 'nullable|boolean',
         'password' => 'nullable|min:6|max:20',
     ];
 
@@ -92,6 +93,7 @@ class Customers extends Component
         $this->customer->email_notify_payments = $hasWhatsapp;
         $this->customer->wa_dispatch_mode = 'auto';
         $this->customer->email_dispatch_mode = 'auto';
+        $this->customer->can_upload_payments = false;
         $this->commission_percent = 0;
         $this->freight_percent = 0;
         $this->exchange_diff_percent = 0;
@@ -169,6 +171,7 @@ class Customers extends Component
         $this->customer->email_notify_payments = $hasWhatsapp;
         $this->customer->wa_dispatch_mode = 'auto';
         $this->customer->email_dispatch_mode = 'auto';
+        $this->customer->can_upload_payments = false;
         $this->tab = 1; // Reset to first tab
         $this->resetCommissionFields();
         $this->password = null;
@@ -310,6 +313,9 @@ class Customers extends Component
         }
         if (!isset($this->customer->email_dispatch_mode)) {
             $this->customer->email_dispatch_mode = 'auto';
+        }
+        if (!isset($this->customer->can_upload_payments)) {
+            $this->customer->can_upload_payments = false;
         }
 
         // Convert empty strings to null for nullable integer/decimal fields

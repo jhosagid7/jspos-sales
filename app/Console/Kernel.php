@@ -87,20 +87,20 @@ class Kernel extends ConsoleKernel
             ->runInBackground();
 
         if (\App\Services\VpsSyncService::isEnabled()) {
-            // Sincronización continua de pedidos pendientes con VPS
-            $schedule->command('vps:sync --pull-orders')
+            // Sincronización continua de pedidos y pagos en revisión pendientes con VPS
+            $schedule->command('vps:sync --pull-orders --pull-payments')
                 ->everyMinute()
                 ->withoutOverlapping()
                 ->runInBackground();
 
-            // Precios, productos, clientes (listas de precio), administradores, vendedores y facturas hacia la web
-            $schedule->command('vps:sync --push-catalog --push-customers --push-admins --push-sellers --push-invoices')
+            // Precios, productos, clientes (listas de precio), administradores, vendedores, facturas y bancos hacia la web
+            $schedule->command('vps:sync --push-catalog --push-customers --push-admins --push-sellers --push-invoices --push-payment-methods')
                 ->everyFiveMinutes()
                 ->withoutOverlapping()
                 ->runInBackground();
 
-            // Fotos nuevas o modificadas (solo sube las que cambiaron)
-            $schedule->command('vps:sync --push-images')
+            // Fotos de productos y captures de pagos nuevos o modificados (incremental en lotes)
+            $schedule->command('vps:sync --push-images --push-receipts')
                 ->everyTenMinutes()
                 ->withoutOverlapping()
                 ->runInBackground();
