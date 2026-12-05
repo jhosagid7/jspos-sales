@@ -4,7 +4,7 @@
 ; =====================================================================
 
 #define MyAppName "JSPOS Sales"
-#define MyAppVersion "1.10.450"
+#define MyAppVersion "1.10.495"
 #define MyAppPublisher "JSPOS Software"
 #define MyAppURL "http://jspos-sales.test"
 #define MyAppExeName "jspos_launcher.bat"
@@ -31,7 +31,7 @@ RestartIfNeededByRun=no
 
 ; Salida del ejecutable compilado
 OutputDir=.\output
-OutputBaseFilename=Setup_JSPOS_Sales_v1.10.450
+OutputBaseFilename=Setup_JSPOS_Sales_v1.10.495
 SetupIconFile=..\public\favicon.ico
 UninstallDisplayIcon={app}\public\favicon.ico
 Compression=lzma2/ultra64
@@ -69,4 +69,46 @@ Filename: "{tmp}\laragon-wamp.exe"; Parameters: "/SILENT /NORESTART /SUPPRESSMSG
 Filename: "{tmp}\JSVPN-Setup.exe"; Parameters: "/VERYSILENT /NORESTART /SUPPRESSMSGBOXES"; Tasks: jsvpn; Flags: runhidden waituntilterminated; StatusMsg: "Instalando cliente seguro JSVPN Enterprise..."
 
 ; Ejecutar el script post_install.bat desde la carpeta temporal (configura Apache, MySQL, BD, migraciones y abre el navegador)
-Filename: "{tmp}\post_install.bat"; Parameters: """{app}"""; Flags: runhidden waituntilterminated; StatusMsg: "Configurando base de datos, servidor Apache y servicios en segundo plano..."
+Filename: "{tmp}\post_install.bat"; Parameters: """{app}"" ""{code:GetBackupTime}"" ""{code:GetVpsUrl}"" ""{code:GetVpsToken}"""; Flags: runhidden waituntilterminated; StatusMsg: "Configurando base de datos, servidor Apache y servicios en segundo plano..."
+
+[Code]
+var
+  ConfigPage: TInputQueryWizardPage;
+
+procedure InitializeWizard;
+begin
+  ConfigPage := CreateInputQueryPage(
+    wpSelectTasks,
+    'Configuración Opcional (Respaldo y Portal Web)',
+    'Personaliza la hora del respaldo diario y, si aplica, la conexión al Portal Web de Pedidos.',
+    'Si este cliente es solo POS local (sin Portal Web), deja URL y Token en blanco y haz clic en Siguiente.'
+  );
+  ConfigPage.Add('Hora del respaldo diario automático (formato 24h HH:MM):', False);
+  ConfigPage.Add('URL del Portal Web de Pedidos (opcional, ej. https://pedidos.cliente.com):', False);
+  ConfigPage.Add('Token de Sincronización del Portal Web (opcional):', False);
+
+  ConfigPage.Values[0] := '20:00';
+  ConfigPage.Values[1] := '';
+  ConfigPage.Values[2] := '';
+end;
+
+function GetBackupTime(Param: String): String;
+var
+  Val: String;
+begin
+  Val := Trim(ConfigPage.Values[0]);
+  if (Length(Val) = 5) and (Val[3] = ':') then
+    Result := Val
+  else
+    Result := '20:00';
+end;
+
+function GetVpsUrl(Param: String): String;
+begin
+  Result := Trim(ConfigPage.Values[1]);
+end;
+
+function GetVpsToken(Param: String): String;
+begin
+  Result := Trim(ConfigPage.Values[2]);
+end;

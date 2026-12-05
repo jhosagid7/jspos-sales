@@ -1,7 +1,14 @@
-# PowerShell Post-Installation & Configuration Script for JSPOS Sales
+﻿# PowerShell Post-Installation & Configuration Script for JSPOS Sales
 param (
-    [string]$ProjectDir = ""
+    [string]$ProjectDir = "",
+    [string]$BackupTime = "20:00",
+    [string]$VpsSyncUrl = "",
+    [string]$VpsSyncToken = ""
 )
+
+if ($BackupTime -notmatch '^([01]\d|2[0-3]):[0-5]\d$') {
+    $BackupTime = "20:00"
+}
 
 if (-not $ProjectDir) {
     $ProjectDir = (Resolve-Path ($PSScriptRoot + "\..")).Path
@@ -120,6 +127,21 @@ if (Test-Path $envFile) {
         }
     }
     
+    if (-not [string]::IsNullOrWhiteSpace($VpsSyncUrl) -and -not [string]::IsNullOrWhiteSpace($VpsSyncToken)) {
+        $cleanVpsUrl = $VpsSyncUrl.Trim().TrimEnd('/')
+        $cleanVpsToken = $VpsSyncToken.Trim()
+        if ($content -match '(?m)^VPS_SYNC_URL=.*') {
+            $content = $content -replace '(?m)^VPS_SYNC_URL=.*', "VPS_SYNC_URL=$cleanVpsUrl"
+        } else {
+            $content += "`nVPS_SYNC_URL=$cleanVpsUrl`n"
+        }
+        if ($content -match '(?m)^VPS_SYNC_TOKEN=.*') {
+            $content = $content -replace '(?m)^VPS_SYNC_TOKEN=.*', "VPS_SYNC_TOKEN=$cleanVpsToken"
+        } else {
+            $content += "`nVPS_SYNC_TOKEN=$cleanVpsToken`n"
+        }
+    }
+
     if ($content -match '(?m)^APP_KEY=\s*$' -or $content -notmatch '(?m)^APP_KEY=') {
         $bytes = New-Object byte[] 32
         (New-Object Security.Cryptography.RNGCryptoServiceProvider).GetBytes($bytes)
@@ -248,51 +270,13 @@ define SITE5 "$site5"
     Set-Content -Path "$sitesDir\auto.$folderName.test.conf" -Value $vhostContent
 }
 
-# 7. Crear base de datos en MySQL si no existe
-$phpExe = "$laragonDir\bin\php\php-8.1.10-Win32-vs16-x64\php.exe"
-if (-not (Test-Path $phpExe)) {
-    $foundPhp = Get-ChildItem -Path "$laragonDir\bin\php" -Filter "php.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($foundPhp) { $phpExe = $foundPhp.FullName }
-}
-
-if (Test-Path $phpExe) {
-    Start-Process -FilePath $phpExe -ArgumentList "-r ""try { `$pdo = new PDO('mysql:host=127.0.0.1;port=3306', 'root', ''); `$pdo->exec('CREATE DATABASE IF NOT EXISTS \`$cleanDb\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;'); } catch (Exception `$e) {}""" -WindowStyle Hidden -Wait
-    Start-Process -FilePath $phpExe -ArgumentList "artisan key:generate --force" -WorkingDirectory $ProjectDir -WindowStyle Hidden -Wait
-    Start-Process -FilePath $phpExe -ArgumentList "artisan storage:link --force" -WorkingDirectory $ProjectDir -WindowStyle Hidden -Wait
-    Start-Process -FilePath $phpExe -ArgumentList "artisan config:clear" -WorkingDirectory $ProjectDir -WindowStyle Hidden -Wait
-    Start-Process -FilePath $phpExe -ArgumentList "artisan cache:clear" -WorkingDirectory $ProjectDir -WindowStyle Hidden -Wait
-}
-
-# 8. Reiniciar proceso de Apache (httpd.exe) y limpiar DNS
-Get-Process -Name "httpd" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-Start-Sleep -Seconds 1
-
-$confPath = "$laragonDir\bin\apache\httpd-2.4.54-win64-VS16\conf\httpd.conf"
-if (-not (Test-Path $confPath)) {
-    $foundConf = Get-ChildItem -Path "$laragonDir\bin\apache" -Filter "httpd.conf" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($foundConf) { $confPath = $foundConf.FullName }
-}
-
-$httpdPath = "$laragonDir\bin\apache\httpd-2.4.54-win64-VS16\bin\httpd.exe"
-if (-not (Test-Path $httpdPath)) {
-    $foundHttpd = Get-ChildItem -Path "$laragonDir\bin\apache" -Filter "httpd.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($foundHttpd) { $httpdPath = $foundHttpd.FullName }
-}
-
-if (Test-Path $httpdPath) {
-    $apacheHome = (Resolve-Path "$httpdPath\..\..").Path
-    Start-Process -FilePath $httpdPath -ArgumentList "-f `"$confPath`"" -WorkingDirectory $apacheHome -WindowStyle Hidden
-}
-
-Start-Process -FilePath "ipconfig" -ArgumentList "/flushdns" -WindowStyle Hidden -Wait
-
-# 9. Configurar Laragon para iniciar al arrancar Windows (Minimizado) e Iniciar Laragon de inmediato
+# 7. Configurar Laragon para iniciar al arrancar Windows (Minimizado), iniciarlo y asegurar MySQL activo en puerto 3306
 $laragonExe = "$laragonDir\laragon.exe"
 if (Test-Path $laragonExe) {
     $usrDir = "$laragonDir\usr"
     if (-not (Test-Path $usrDir)) { New-Item -ItemType Directory -Path $usrDir -Force | Out-Null }
     $laragonIni = "$usrDir\laragon.ini"
-    
+
     if (Test-Path $laragonIni) {
         $iniContent = Get-Content $laragonIni -Raw
         if ($iniContent -match '(?m)^RunAtStartup=') { $iniContent = $iniContent -replace '(?m)^RunAtStartup=.*', 'RunAtStartup=-1' } else { $iniContent += "`nRunAtStartup=-1" }
@@ -315,6 +299,68 @@ if (Test-Path $laragonExe) {
     }
 }
 
+# Esperar a que MySQL escuche en el puerto 3306 (hasta 20s; si tarda >5s intenta arrancar mysqld.exe)
+$mysqlReady = $false
+for ($attempt = 1; $attempt -le 20; $attempt++) {
+    try {
+        $tcp = New-Object System.Net.Sockets.TcpClient
+        $async = $tcp.BeginConnect('127.0.0.1', 3306, $null, $null)
+        if ($async.AsyncWaitHandle.WaitOne(800, $false)) {
+            $tcp.EndConnect($async)
+            $tcp.Close()
+            $mysqlReady = $true
+            break
+        }
+        $tcp.Close()
+    } catch {}
+
+    if ($attempt -eq 5 -and -not (Get-Process -Name "mysqld" -ErrorAction SilentlyContinue)) {
+        $foundMysqld = Get-ChildItem -Path "$laragonDir\bin\mysql" -Filter "mysqld.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($foundMysqld) {
+            Start-Process -FilePath $foundMysqld.FullName -WindowStyle Hidden
+        }
+    }
+    Start-Sleep -Seconds 1
+}
+
+# 8. Crear base de datos en MySQL si no existe y limpiar cachés
+$phpExe = "$laragonDir\bin\php\php-8.1.10-Win32-vs16-x64\php.exe"
+if (-not (Test-Path $phpExe)) {
+    $foundPhp = Get-ChildItem -Path "$laragonDir\bin\php" -Filter "php.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($foundPhp) { $phpExe = $foundPhp.FullName }
+}
+
+if (Test-Path $phpExe) {
+    Start-Process -FilePath $phpExe -ArgumentList "-r ""try { `$pdo = new PDO('mysql:host=127.0.0.1;port=3306', 'root', ''); `$pdo->exec('CREATE DATABASE IF NOT EXISTS \`$cleanDb\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;'); } catch (Exception `$e) {}""" -WindowStyle Hidden -Wait
+    Start-Process -FilePath $phpExe -ArgumentList "artisan key:generate --force" -WorkingDirectory $ProjectDir -WindowStyle Hidden -Wait
+    Start-Process -FilePath $phpExe -ArgumentList "artisan storage:link --force" -WorkingDirectory $ProjectDir -WindowStyle Hidden -Wait
+    Start-Process -FilePath $phpExe -ArgumentList "artisan config:clear" -WorkingDirectory $ProjectDir -WindowStyle Hidden -Wait
+    Start-Process -FilePath $phpExe -ArgumentList "artisan cache:clear" -WorkingDirectory $ProjectDir -WindowStyle Hidden -Wait
+}
+
+# 9. Reiniciar proceso de Apache (httpd.exe) y limpiar DNS
+Get-Process -Name "httpd" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep -Seconds 1
+
+$confPath = "$laragonDir\bin\apache\httpd-2.4.54-win64-VS16\conf\httpd.conf"
+if (-not (Test-Path $confPath)) {
+    $foundConf = Get-ChildItem -Path "$laragonDir\bin\apache" -Filter "httpd.conf" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($foundConf) { $confPath = $foundConf.FullName }
+}
+
+$httpdPath = "$laragonDir\bin\apache\httpd-2.4.54-win64-VS16\bin\httpd.exe"
+if (-not (Test-Path $httpdPath)) {
+    $foundHttpd = Get-ChildItem -Path "$laragonDir\bin\apache" -Filter "httpd.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($foundHttpd) { $httpdPath = $foundHttpd.FullName }
+}
+
+if (Test-Path $httpdPath) {
+    $apacheHome = (Resolve-Path "$httpdPath\..\..").Path
+    Start-Process -FilePath $httpdPath -ArgumentList "-f `"$confPath`"" -WorkingDirectory $apacheHome -WindowStyle Hidden
+}
+
+Start-Process -FilePath "ipconfig" -ArgumentList "/flushdns" -WindowStyle Hidden -Wait
+
 # 10. Configurar Tarea Programada de Windows para Respaldo Diario en la Nube (Opción A)
 try {
     $batPath = "$ProjectDir\backup_cliente.bat"
@@ -322,20 +368,20 @@ try {
         $taskName = "JSPOS_AutoBackup"
         $taskAction = "cmd.exe /c `"$batPath`" --scheduled"
         
-        # Intentar registrar la tarea programada como SYSTEM (para ejecucion desatendida a las 20:00)
-        $createSystem = "schtasks /create /tn `"$taskName`" /tr `"$taskAction`" /sc daily /st 20:00 /f /ru `"SYSTEM`""
+        # Intentar registrar la tarea programada como SYSTEM (para ejecucion desatendida a la hora configurada)
+        $createSystem = "schtasks /create /tn `"$taskName`" /tr `"$taskAction`" /sc daily /st $BackupTime /f /ru `"SYSTEM`""
         $res = cmd /c $createSystem 2>&1
         if ($LASTEXITCODE -ne 0) {
             # Fallback a cuenta de usuario local sin contraseña obligatoria
-            $createUser = "schtasks /create /tn `"$taskName`" /tr `"$taskAction`" /sc daily /st 20:00 /f"
+            $createUser = "schtasks /create /tn `"$taskName`" /tr `"$taskAction`" /sc daily /st $BackupTime /f"
             cmd /c $createUser 2>&1 | Out-Null
         }
 
-        # Tarea de respaldo al iniciar sesión / encender el equipo (garantiza respaldo si estuvo apagado a las 20:00)
+        # Tarea de respaldo al iniciar sesión / encender el equipo (garantiza respaldo si estuvo apagado a la hora programada)
         $taskStartup = "JSPOS_AutoBackup_Startup"
         cmd /c "schtasks /create /tn `"$taskStartup`" /tr `"$taskAction`" /sc onlogon /f" 2>&1 | Out-Null
 
-        Write-Host "Tareas programadas de respaldo configuradas: $taskName (20:00 hrs) y $taskStartup (al encender equipo)."
+        Write-Host "Tareas programadas de respaldo configuradas: $taskName ($BackupTime hrs) y $taskStartup (al encender equipo)."
     }
 } catch {
     Write-Host "Aviso: No se pudo registrar la tarea de respaldo en el Programador de Tareas."
