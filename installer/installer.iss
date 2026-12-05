@@ -31,7 +31,7 @@ RestartIfNeededByRun=no
 
 ; Salida del ejecutable compilado
 OutputDir=.\output
-OutputBaseFilename=Setup_JSPOS_Sales_v1.10.495
+OutputBaseFilename=Setup_JSPOS_Sales_v1.10.495_r2
 SetupIconFile=..\public\favicon.ico
 UninstallDisplayIcon={app}\public\favicon.ico
 Compression=lzma2/ultra64
@@ -57,7 +57,14 @@ Source: "open_browser.bat"; DestDir: "{tmp}"; Flags: deleteafterinstall
 
 ; Copiar UNICAMENTE los archivos de produccion esenciales para el CLIENTE FINAL
 ; Se excluyen: Clave privada, scripts de desarrollo, carpetas de instalador, apps moviles .apk, logs y archivos temporales
-Source: "..\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "*\.git\*,*\.idea\*,*\.vscode\*,*build\*,*.dart_tool\*,*.gradle\*,*storage\logs\*,*storage\framework\cache\*,*storage\framework\sessions\*,*storage\framework\views\*,*storage\debugbar\*,*storage\installed*,*storage\app\client_id.txt*,*storage\app\backups\*,*storage\app\backup-temp\*,*storage\app\livewire-tmp\*,*storage\app\temp\*,*storage\app\public\*,*public\storage\*,*whatsapp-api\sessions\*,*whatsapp-api\.puppeteer_cache*,*whatsapp-api\.wwebjs_cache*,*whatsapp-api\storage*,*whatsapp-api\uploads*,*whatsapp-api\*.log,*installer\*,*mobile_app\*,*mobile_vip_app\*,*private_key.pem*,*generate_keys.php*,*google-drive-key.json*,*DATOS_SERVIDOR_Y_ECOSISTEMA*,*CONTEXTO_IA.md*,*directives*,*fix_all*,*fix_score*,*GUIA_*.md*,*INSTALLATION_GUIDE.md*,*plan_modulos_saas.md*,*scratch_*,*.apk,*.sql,*.zip,*.tmp,*.log,*.env,*.pem.backup,*reset_system*,*finalizar_instalacion.bat*,*LPT1*,*COM1*,*LPT?*,*COM?*"
+Source: "..\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "*\.git\*,*\.idea\*,*\.vscode\*,*build\*,*.dart_tool\*,*.gradle\*,*storage\logs\*,*storage\framework\cache\*,*storage\framework\sessions\*,*storage\framework\views\*,*storage\debugbar\*,*storage\installed*,*storage\app\client_id.txt*,*storage\app\backups\*,*storage\app\backup-temp\*,*storage\app\livewire-tmp\*,*storage\app\temp\*,*storage\app\public\*,*public\storage\*,*whatsapp-api\sessions\*,*whatsapp-api\.puppeteer_cache*,*whatsapp-api\.wwebjs_cache*,*whatsapp-api\storage*,*whatsapp-api\uploads*,*whatsapp-api\*.log,*installer\*,*mobile_app\*,*mobile_vip_app\*,*private_key.pem*,*generate_keys.php*,*google-drive-key.json*,*DATOS_SERVIDOR_Y_ECOSISTEMA*,*CONTEXTO_IA.md*,*directives*,*fix_all*,*fix_score*,*GUIA_*.md*,*INSTALLATION_GUIDE.md*,*plan_modulos_saas.md*,*scratch_*,*.apk,*.sql,*.zip,*.tmp,*.log,*.env,*.pem.backup,*reset_system*,*finalizar_instalacion.bat*"
+
+[Dirs]
+Name: "{app}\storage\framework\sessions"
+Name: "{app}\storage\framework\views"
+Name: "{app}\storage\framework\cache\data"
+Name: "{app}\storage\logs"
+Name: "{app}\bootstrap\cache"
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\public\favicon.ico"; Comment: "Abrir JSPOS Sales"; Parameters: "{#MyAppURL}"

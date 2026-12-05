@@ -81,7 +81,16 @@ if (Test-Path $installedFile) { Remove-Item $installedFile -Force }
 $clientIdFile = "$ProjectDir\storage\app\client_id.txt"
 if (Test-Path $clientIdFile) { Remove-Item $clientIdFile -Force }
 
-# 3. Recrear el enlace simbolico de almacenes de medios (public\storage -> storage\app\public) mediante Junction Point nativo de Windows
+# 3. Asegurar carpetas esenciales de Laravel y recrear enlace simbolico public\storage -> storage\app\public
+foreach ($reqDir in @(
+    "$ProjectDir\storage\framework\sessions",
+    "$ProjectDir\storage\framework\views",
+    "$ProjectDir\storage\framework\cache\data",
+    "$ProjectDir\storage\logs",
+    "$ProjectDir\bootstrap\cache"
+)) {
+    if (-not (Test-Path $reqDir)) { New-Item -ItemType Directory -Path $reqDir -Force | Out-Null }
+}
 $targetStorage = "$ProjectDir\storage\app\public"
 $publicStorage = "$ProjectDir\public\storage"
 if (-not (Test-Path $targetStorage)) { New-Item -ItemType Directory -Path $targetStorage -Force | Out-Null }
@@ -177,6 +186,9 @@ $site5 = (Get-NetIPAddress -AddressFamily IPv4 -InterfaceAlias '*Tailscale*','*Z
 if (-not $site5) { $site5 = '127.0.0.1' }
 
 $sitesDir = "$laragonDir\etc\apache2\sites-enabled"
+if (-not (Test-Path $sitesDir) -and (Test-Path "$laragonDir\etc\apache2")) {
+    New-Item -ItemType Directory -Path $sitesDir -Force | Out-Null
+}
 
 if (Test-Path $sitesDir) {
     # Calcular puerto unico si hay múltiples sistemas instalados en el mismo servidor (ej. 80, 8081, 8082...)
