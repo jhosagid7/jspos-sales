@@ -186,9 +186,6 @@ $site5 = (Get-NetIPAddress -AddressFamily IPv4 -InterfaceAlias '*Tailscale*','*Z
 if (-not $site5) { $site5 = '127.0.0.1' }
 
 $sitesDir = "$laragonDir\etc\apache2\sites-enabled"
-if (-not (Test-Path $sitesDir) -and (Test-Path "$laragonDir\etc\apache2")) {
-    New-Item -ItemType Directory -Path $sitesDir -Force | Out-Null
-}
 
 if (Test-Path $sitesDir) {
     # Calcular puerto unico si hay múltiples sistemas instalados en el mismo servidor (ej. 80, 8081, 8082...)
@@ -282,7 +279,48 @@ define SITE5 "$site5"
     Set-Content -Path "$sitesDir\auto.$folderName.test.conf" -Value $vhostContent
 }
 
-# 7. Configurar Laragon para iniciar al arrancar Windows (Minimizado), iniciarlo y asegurar MySQL activo en puerto 3306
+# 7. Crear base de datos en MySQL (si ya esta corriendo) y preparar caches de Laravel
+$phpExe = "$laragonDir\bin\php\php-8.1.10-Win32-vs16-x64\php.exe"
+if (-not (Test-Path $phpExe)) {
+    $foundPhp = Get-ChildItem -Path "$laragonDir\bin\php" -Filter "php.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($foundPhp) { $phpExe = $foundPhp.FullName }
+}
+
+if (Test-Path $phpExe) {
+    Start-Process -FilePath $phpExe -ArgumentList "-r ""try { `$pdo = new PDO('mysql:host=127.0.0.1;port=3306', 'root', ''); `$pdo->exec('CREATE DATABASE IF NOT EXISTS \`$cleanDb\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;'); } catch (Exception `$e) {}""" -WindowStyle Hidden -Wait
+    Start-Process -FilePath $phpExe -ArgumentList "artisan key:generate --force" -WorkingDirectory $ProjectDir -WindowStyle Hidden -Wait
+    Start-Process -FilePath $phpExe -ArgumentList "artisan storage:link --force" -WorkingDirectory $ProjectDir -WindowStyle Hidden -Wait
+    Start-Process -FilePath $phpExe -ArgumentList "artisan config:clear" -WorkingDirectory $ProjectDir -WindowStyle Hidden -Wait
+    Start-Process -FilePath $phpExe -ArgumentList "artisan cache:clear" -WorkingDirectory $ProjectDir -WindowStyle Hidden -Wait
+}
+
+# 8. Si Apache ya estaba corriendo (instalacion previa de Laragon), reiniciarlo antes de iniciar Laragon
+$existingHttpd = Get-Process -Name "httpd" -ErrorAction SilentlyContinue
+if ($existingHttpd) {
+    $existingHttpd | Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 1
+
+    $confPath = "$laragonDir\bin\apache\httpd-2.4.54-win64-VS16\conf\httpd.conf"
+    if (-not (Test-Path $confPath)) {
+        $foundConf = Get-ChildItem -Path "$laragonDir\bin\apache" -Filter "httpd.conf" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($foundConf) { $confPath = $foundConf.FullName }
+    }
+
+    $httpdPath = "$laragonDir\bin\apache\httpd-2.4.54-win64-VS16\bin\httpd.exe"
+    if (-not (Test-Path $httpdPath)) {
+        $foundHttpd = Get-ChildItem -Path "$laragonDir\bin\apache" -Filter "httpd.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($foundHttpd) { $httpdPath = $foundHttpd.FullName }
+    }
+
+    if (Test-Path $httpdPath) {
+        $apacheHome = (Resolve-Path "$httpdPath\..\..").Path
+        Start-Process -FilePath $httpdPath -ArgumentList "-f `"$confPath`"" -WorkingDirectory $apacheHome -WindowStyle Hidden
+    }
+}
+
+Start-Process -FilePath "ipconfig" -ArgumentList "/flushdns" -WindowStyle Hidden -Wait
+
+# 9. Configurar Laragon para iniciar al arrancar Windows (Minimizado) e Iniciar Laragon al FINAL (como v1.10.450)
 $laragonExe = "$laragonDir\laragon.exe"
 if (Test-Path $laragonExe) {
     $usrDir = "$laragonDir\usr"
@@ -311,67 +349,31 @@ if (Test-Path $laragonExe) {
     }
 }
 
-# Esperar a que MySQL escuche en el puerto 3306 (hasta 20s; si tarda >5s intenta arrancar mysqld.exe)
-$mysqlReady = $false
-for ($attempt = 1; $attempt -le 20; $attempt++) {
+# Esperar brevemente (hasta 15s) a que Laragon levante Apache (puerto 80) y MySQL (puerto 3306) sin matar procesos
+$dbCreated = $false
+for ($attempt = 1; $attempt -le 15; $attempt++) {
+    $port80Up = $false
+    $port3306Up = $false
     try {
-        $tcp = New-Object System.Net.Sockets.TcpClient
-        $async = $tcp.BeginConnect('127.0.0.1', 3306, $null, $null)
-        if ($async.AsyncWaitHandle.WaitOne(800, $false)) {
-            $tcp.EndConnect($async)
-            $tcp.Close()
-            $mysqlReady = $true
-            break
-        }
-        $tcp.Close()
+        $t80 = New-Object System.Net.Sockets.TcpClient
+        $a80 = $t80.BeginConnect('127.0.0.1', 80, $null, $null)
+        if ($a80.AsyncWaitHandle.WaitOne(500, $false)) { $t80.EndConnect($a80); $port80Up = $true }
+        $t80.Close()
+    } catch {}
+    try {
+        $t3306 = New-Object System.Net.Sockets.TcpClient
+        $a3306 = $t3306.BeginConnect('127.0.0.1', 3306, $null, $null)
+        if ($a3306.AsyncWaitHandle.WaitOne(500, $false)) { $t3306.EndConnect($a3306); $port3306Up = $true }
+        $t3306.Close()
     } catch {}
 
-    if ($attempt -eq 5 -and -not (Get-Process -Name "mysqld" -ErrorAction SilentlyContinue)) {
-        $foundMysqld = Get-ChildItem -Path "$laragonDir\bin\mysql" -Filter "mysqld.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($foundMysqld) {
-            Start-Process -FilePath $foundMysqld.FullName -WindowStyle Hidden
-        }
+    if ($port3306Up -and -not $dbCreated -and (Test-Path $phpExe)) {
+        Start-Process -FilePath $phpExe -ArgumentList "-r ""try { `$pdo = new PDO('mysql:host=127.0.0.1;port=3306', 'root', ''); `$pdo->exec('CREATE DATABASE IF NOT EXISTS \`$cleanDb\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;'); } catch (Exception `$e) {}""" -WindowStyle Hidden -Wait
+        $dbCreated = $true
     }
+    if ($port80Up -and $port3306Up) { break }
     Start-Sleep -Seconds 1
 }
-
-# 8. Crear base de datos en MySQL si no existe y limpiar cachés
-$phpExe = "$laragonDir\bin\php\php-8.1.10-Win32-vs16-x64\php.exe"
-if (-not (Test-Path $phpExe)) {
-    $foundPhp = Get-ChildItem -Path "$laragonDir\bin\php" -Filter "php.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($foundPhp) { $phpExe = $foundPhp.FullName }
-}
-
-if (Test-Path $phpExe) {
-    Start-Process -FilePath $phpExe -ArgumentList "-r ""try { `$pdo = new PDO('mysql:host=127.0.0.1;port=3306', 'root', ''); `$pdo->exec('CREATE DATABASE IF NOT EXISTS \`$cleanDb\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;'); } catch (Exception `$e) {}""" -WindowStyle Hidden -Wait
-    Start-Process -FilePath $phpExe -ArgumentList "artisan key:generate --force" -WorkingDirectory $ProjectDir -WindowStyle Hidden -Wait
-    Start-Process -FilePath $phpExe -ArgumentList "artisan storage:link --force" -WorkingDirectory $ProjectDir -WindowStyle Hidden -Wait
-    Start-Process -FilePath $phpExe -ArgumentList "artisan config:clear" -WorkingDirectory $ProjectDir -WindowStyle Hidden -Wait
-    Start-Process -FilePath $phpExe -ArgumentList "artisan cache:clear" -WorkingDirectory $ProjectDir -WindowStyle Hidden -Wait
-}
-
-# 9. Reiniciar proceso de Apache (httpd.exe) y limpiar DNS
-Get-Process -Name "httpd" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-Start-Sleep -Seconds 1
-
-$confPath = "$laragonDir\bin\apache\httpd-2.4.54-win64-VS16\conf\httpd.conf"
-if (-not (Test-Path $confPath)) {
-    $foundConf = Get-ChildItem -Path "$laragonDir\bin\apache" -Filter "httpd.conf" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($foundConf) { $confPath = $foundConf.FullName }
-}
-
-$httpdPath = "$laragonDir\bin\apache\httpd-2.4.54-win64-VS16\bin\httpd.exe"
-if (-not (Test-Path $httpdPath)) {
-    $foundHttpd = Get-ChildItem -Path "$laragonDir\bin\apache" -Filter "httpd.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($foundHttpd) { $httpdPath = $foundHttpd.FullName }
-}
-
-if (Test-Path $httpdPath) {
-    $apacheHome = (Resolve-Path "$httpdPath\..\..").Path
-    Start-Process -FilePath $httpdPath -ArgumentList "-f `"$confPath`"" -WorkingDirectory $apacheHome -WindowStyle Hidden
-}
-
-Start-Process -FilePath "ipconfig" -ArgumentList "/flushdns" -WindowStyle Hidden -Wait
 
 # 10. Configurar Tarea Programada de Windows para Respaldo Diario en la Nube (Opción A)
 try {
@@ -399,16 +401,9 @@ try {
     Write-Host "Aviso: No se pudo registrar la tarea de respaldo en el Programador de Tareas."
 }
 
-# 11. Instalar y arrancar servicios en segundo plano con NSSM (JSPOS_Queue_Worker, JSPOS_Scheduler, JSPOS_WhatsApp_API)
-$serviciosBat = "$ProjectDir\instalar_servicios.bat"
-if (Test-Path $serviciosBat) {
-    try {
-        Write-Host "Instalando y arrancando servicios en segundo plano con NSSM..."
-        Start-Process -FilePath "cmd.exe" -ArgumentList "/c `"$serviciosBat`" --silent" -WorkingDirectory $ProjectDir -WindowStyle Hidden -Wait
-        Write-Host "Servicios de segundo plano instalados e iniciados correctamente."
-    } catch {
-        Write-Host "Aviso: No se pudieron instalar los servicios automáticos en segundo plano."
-    }
-}
+# 11. Abrir puerto 80 en Firewall de Windows para acceso desde red local
+try {
+    cmd /c "netsh advfirewall firewall show rule name=`"JSPOS Apache HTTP 80`" >nul 2>&1 || netsh advfirewall firewall add rule name=`"JSPOS Apache HTTP 80`" dir=in action=allow protocol=TCP localport=80 >nul 2>&1"
+} catch {}
 
 Write-Host "Post-instalacion completada exitosamente para $folderName."
