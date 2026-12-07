@@ -157,9 +157,19 @@
                                                 <img src="{{ asset($product->photo) }}" alt="img" class="rounded mr-2" onerror="this.src='{{ asset('noimage.jpg') }}'; this.onerror=null;" style="width: 40px; height: 40px; object-fit: cover;">
                                                 <div class="d-flex flex-column flex-grow-1">
                                                     <div class="d-flex justify-content-between align-items-center">
-                                                        <h6 class="mb-0 font-weight-bold text-{{ $stockStatusClass }}" style="font-size: 1rem;">
-                                                            <small class="text-muted">{{ $product->sku }}</small> - {{ Str::limit($product->name, 40) }}
-                                                        </h6>
+                                                        <div>
+                                                            <h6 class="mb-0 font-weight-bold text-{{ $stockStatusClass }}" style="font-size: 1rem;">
+                                                                <small class="text-muted">{{ $product->sku }}</small> - {{ Str::limit($product->name, 40) }}
+                                                            </h6>
+                                                            @php
+                                                                $cleanDescList = trim(preg_replace('/\s+/', ' ', strip_tags((string) ($product->description ?? ''))));
+                                                            @endphp
+                                                            @if($cleanDescList !== '')
+                                                                <small class="text-info d-block" title="{{ $cleanDescList }}" style="font-size: 0.75rem; line-height: 1.2;">
+                                                                    <i class="fas fa-info-circle mr-1"></i>{{ Str::limit($cleanDescList, 110) }}
+                                                                </small>
+                                                            @endif
+                                                        </div>
                                                         <span class="badge badge-light text-dark border" style="font-size: 0.85rem;">
                                                             @if($canManageAdjustments || $customer)
                                                                 @if($canManageAdjustments)

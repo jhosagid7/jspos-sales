@@ -1,3 +1,9 @@
+## [1.10.501] - 2026-12-07
+
+### Added (Visualización de Descripción / Compatibilidad en el Buscador del POS)
+- **Tarjetas y Lista del POS (`items-grid.blade.php`, `items-list.blade.php`)**:
+  - Cuando un producto tiene `Descripción` (por ejemplo, modelos compatibles de pantallas/repuestos), ahora se muestra en un subtítulo compacto y legible debajo del SKU (con tooltip del texto completo al pasar el mouse), manteniendo limpio el nombre corto en facturas y tickets.
+
 ## [1.10.500] - 2026-12-07
 
 ### Fixed & Security (Eliminación de Doble Envío de Correos en Cargos/Descargos y Limpieza de Credenciales)

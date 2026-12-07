@@ -323,7 +323,15 @@
                                                         </div>
                                                     </div>
                                                     
-                                                    <div class="small text-muted mb-2 font-weight-bold">{{ $product->sku }}</div>
+                                                    <div class="small text-muted mb-1 font-weight-bold">{{ $product->sku }}</div>
+                                                    @php
+                                                        $cleanDesc = trim(preg_replace('/\s+/', ' ', strip_tags((string) ($product->description ?? ''))));
+                                                    @endphp
+                                                    @if($cleanDesc !== '')
+                                                        <div class="text-info mb-2" title="{{ $cleanDesc }}" style="font-size: 0.72rem; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">
+                                                            <i class="fas fa-info-circle mr-1"></i>{{ $cleanDesc }}
+                                                        </div>
+                                                    @endif
                                                     
                                                     <div class="d-flex justify-content-between align-items-end mt-auto">
                                                         @if(Auth::user()->can('sales.manage_adjustments') || $customer)
