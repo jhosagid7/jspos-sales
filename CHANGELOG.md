@@ -1,3 +1,13 @@
+## [1.10.498] - 2026-12-07
+
+### Fixed & Hardened (Eliminación de Error 500 Aleatorio en Windows/Apache y Rotación de Logs)
+- **Auto `config:cache` tras actualizaciones (`UpdateService::safeClearBootstrapCache`)**:
+  - Después de ejecutar `optimize:clear` en instalaciones activas (`storage/installed` presente), reconstruye automáticamente `bootstrap/cache/config.php` (`php artisan config:cache`), eliminando las condiciones de carrera de `getenv()` en Apache Windows Thread-Safe (`MissingAppKeyException` / `Access denied for user 'forge'`).
+- **Blindaje del polling en segundo plano (`Header\PortalAlerts`)**:
+  - Se envolvió `checkAlerts()` en `try/catch` defensivo para evitar que un fallo transitorio muestre el modal `500 | SERVER ERROR` sobre la pantalla del usuario.
+- **Rotación diaria de logs por defecto (`.env.example`)**:
+  - `LOG_CHANNEL=daily` por defecto para evitar que `laravel.log` crezca a cientos de MB.
+
 ## [1.10.497] - 2026-12-07
 
 ### Added (Apertura/Cierre de Caja Opcional — Modo Continuo por Defecto)

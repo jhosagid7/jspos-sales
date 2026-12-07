@@ -55,6 +55,15 @@ class PortalAlerts extends Component
 
     public function checkAlerts(): void
     {
+        try {
+            $this->runCheckAlerts();
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::debug('PortalAlerts check skipped: ' . $e->getMessage());
+        }
+    }
+
+    protected function runCheckAlerts(): void
+    {
         $user = Auth::user()?->fresh();
         if (!$user) {
             return;

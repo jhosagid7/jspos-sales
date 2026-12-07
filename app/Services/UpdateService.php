@@ -660,6 +660,17 @@ class UpdateService
             Artisan::call('route:clear');
             Artisan::call('view:clear');
             Artisan::call('optimize:clear');
+
+            // Re-cache config on installed Windows/Apache systems to prevent
+            // thread-safe getenv() race conditions (MissingAppKeyException / 'forge' DB error).
+            if (
+                !app()->runningUnitTests()
+                && File::exists(storage_path('installed'))
+                && File::exists(base_path('.env'))
+                && !empty(config('app.key'))
+            ) {
+                Artisan::call('config:cache');
+            }
         } catch (\Throwable $e) {
             Log::warning("Updater: optimize:clear warning: " . $e->getMessage());
         }
