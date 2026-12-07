@@ -116,15 +116,12 @@ if (Test-Path $envFile) {
         $content += "`nLICENSE_SERVER_IP=licencias.jhonnypirela.dev`n"
     }
 
-    # Inyección automática de credenciales de correo SMTP para el cliente
+    # Plantilla SMTP sin credenciales hardcodeadas (el cliente o soporte configura MAIL_USERNAME/MAIL_PASSWORD en .env)
     $mailSettings = [ordered]@{
         'MAIL_MAILER' => 'smtp'
         'MAIL_HOST' => 'smtp.gmail.com'
         'MAIL_PORT' => '587'
-        'MAIL_USERNAME' => 'jhosagid77@gmail.com'
-        'MAIL_PASSWORD' => '"sxoe btfc egja elwg"'
         'MAIL_ENCRYPTION' => 'tls'
-        'MAIL_FROM_ADDRESS' => 'jhosagid77@gmail.com'
         'MAIL_FROM_NAME' => '"JSPOS Sales"'
     }
     foreach ($mKey in $mailSettings.Keys) {

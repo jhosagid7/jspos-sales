@@ -1,3 +1,11 @@
+## [1.10.500] - 2026-12-07
+
+### Fixed & Security (Eliminación de Doble Envío de Correos en Cargos/Descargos y Limpieza de Credenciales)
+- **Eliminación de correo duplicado en `CreateCargo` y `CreateDescargo`**:
+  - Se removió el envío duplicado `Notification::send(...)` a todos los usuarios con permiso de aprobación, dejando únicamente `event(new CargoCreated / DescargoCreated)` manejado por `SystemNotificationListener` (respetando la configuración de destinatarios del sistema y reduciendo drásticamente el consumo SMTP).
+- **Seguridad en `installer/setup.ps1`**:
+  - Se removieron las credenciales SMTP hardcodeadas del script público; ahora las credenciales se configuran únicamente en el archivo `.env` local de cada cliente.
+
 ## [1.10.499] - 2026-12-07
 
 ### Fixed (Cargos y Descargos Inmunes a Límites de Envío de Gmail SMTP)

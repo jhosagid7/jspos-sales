@@ -333,14 +333,12 @@ class CreateDescargo extends Component
 
             \Illuminate\Support\Facades\DB::commit();
             
-            // Dispatch Events and Notifications defensively so SMTP limits never fail a committed descargo
+            // Dispatch Event defensively (SystemNotificationListener handles email/WhatsApp without duplicates)
             if (!$this->descargo_id) {
                 try {
                     event(new \App\Events\DescargoCreated($descargo));
-                    $approvers = \App\Models\User::permission('adjustments.approve_descargo')->get();
-                    \Illuminate\Support\Facades\Notification::send($approvers, new \App\Notifications\DescargoCreatedNotification($descargo));
                 } catch (\Throwable $notifyEx) {
-                    \Illuminate\Support\Facades\Log::warning('Descargo #' . $descargo->id . ' registrado, pero falló la notificación por correo: ' . $notifyEx->getMessage());
+                    \Illuminate\Support\Facades\Log::warning('Descargo #' . $descargo->id . ' registrado, pero falló la notificación: ' . $notifyEx->getMessage());
                 }
             }
 
