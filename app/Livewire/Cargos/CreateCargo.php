@@ -346,12 +346,14 @@ class CreateCargo extends Component
             \Illuminate\Support\Facades\DB::commit();
             
             if (!$isUpdate) {
-                // Dispatch Event only on creation
-                event(new \App\Events\CargoCreated($cargo));
-
-                // Send Email Notifications
-                $approvers = \App\Models\User::permission('adjustments.approve_cargo')->get();
-                \Illuminate\Support\Facades\Notification::send($approvers, new \App\Notifications\CargoCreatedNotification($cargo));
+                // Dispatch Event and Email Notifications defensively so SMTP limits never fail a committed cargo
+                try {
+                    event(new \App\Events\CargoCreated($cargo));
+                    $approvers = \App\Models\User::permission('adjustments.approve_cargo')->get();
+                    \Illuminate\Support\Facades\Notification::send($approvers, new \App\Notifications\CargoCreatedNotification($cargo));
+                } catch (\Throwable $notifyEx) {
+                    \Illuminate\Support\Facades\Log::warning('Cargo #' . $cargo->id . ' registrado, pero falló la notificación por correo: ' . $notifyEx->getMessage());
+                }
                 $this->dispatch('noty', msg: 'Cargo registrado correctamente. Pendiente de aprobación.');
                 $this->reset(['cart', 'motive', 'authorized_by', 'comments', 'search']);
             } else {

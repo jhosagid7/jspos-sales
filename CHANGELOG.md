@@ -1,3 +1,9 @@
+## [1.10.499] - 2026-12-07
+
+### Fixed (Cargos y Descargos Inmunes a Límites de Envío de Gmail SMTP)
+- **Aislamiento de notificaciones en `CreateCargo` y `CreateDescargo`**:
+  - Se envolvieron `event(...)` y `Notification::send(...)` en `try/catch (\Throwable)` después del `DB::commit()` para que un fallo de SMTP (ej. `550-5.4.5 Daily user sending limit exceeded` de Gmail) registre un `warning` en el log pero **nunca** muestre error al usuario ni impida limpiar el formulario (evitando cargos/descargos duplicados).
+
 ## [1.10.498] - 2026-12-07
 
 ### Fixed & Hardened (Eliminación de Error 500 Aleatorio en Windows/Apache y Rotación de Logs)
