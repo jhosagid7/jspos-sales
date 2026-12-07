@@ -18,6 +18,8 @@ class SalesReport extends Component
     use \App\Traits\PrintTrait;
 
     public $pagination = 10, $users = [], $user_id, $dateFrom, $dateTo, $showReport = false, $type = 0;
+    public $warehouses = [], $warehouse_id = '';
+    public $multiBranchMode = false, $isLockedToBranch = false;
     public $searchFactura;
     public $totales = 0, $sale_id, $sale_status, $details = [];
     public $salesObt;
@@ -71,8 +73,23 @@ class SalesReport extends Component
         session()->forget('sale_customer');
         session(['map' => "TOTAL COSTO $0.00", 'child' => 'TOTAL VENTA $0.00', 'rest' => 'GANANCIA: $0.00 / MARGEN: 0.00%', 'pos' => 'Reporte de Ventas']);
 
-        $this->users = User::orderBy('name')->get();
-        $this->sellers = User::sellers()->orderBy('name')->get();
+        $whCtx = app(\App\Services\WarehouseContextService::class);
+        $this->multiBranchMode = $whCtx->isEnabled();
+        $lockedWhId = $whCtx->lockedWarehouseId();
+        $this->isLockedToBranch = $lockedWhId !== null;
+
+        if ($this->multiBranchMode) {
+            $this->warehouses = \App\Models\Warehouse::where('is_active', 1)->orderBy('name')->get();
+        }
+
+        if ($lockedWhId !== null) {
+            $this->warehouse_id = $lockedWhId;
+            $this->users = User::where('warehouse_id', $lockedWhId)->orderBy('name')->get();
+            $this->sellers = User::sellers()->where('warehouse_id', $lockedWhId)->orderBy('name')->get();
+        } else {
+            $this->users = User::orderBy('name')->get();
+            $this->sellers = User::sellers()->orderBy('name')->get();
+        }
         $this->currencies = \App\Models\Currency::orderBy('id')->get();
         $this->drivers = User::whereHas('roles', function($q) {
             $q->whereIn('name', ['Driver', 'chofer', 'repartidor', 'Chofer']);
@@ -115,6 +132,10 @@ class SalesReport extends Component
                 $dTo = Carbon::parse($this->dateTo)->endOfDay();
             }
 
+            $whCtx = app(\App\Services\WarehouseContextService::class);
+            $lockedWhId = $whCtx->lockedWarehouseId();
+            $effectiveWarehouseId = $lockedWhId ?? ($whCtx->isEnabled() && !empty($this->warehouse_id) ? (int) $this->warehouse_id : null);
+
             $query = Sale::with([
                 'customer.seller', 
                 'details.product', 
@@ -128,6 +149,12 @@ class SalesReport extends Component
             ->withCount('history')
             ->when($dFrom && $dTo, function($q) use ($dFrom, $dTo) {
                 $q->whereBetween('created_at', [$dFrom, $dTo]);
+            })
+            ->when($effectiveWarehouseId !== null, function ($q) use ($effectiveWarehouseId) {
+                $q->where(function ($sub) use ($effectiveWarehouseId) {
+                    $sub->whereHas('user', fn($u) => $u->where('warehouse_id', $effectiveWarehouseId))
+                        ->orWhereHas('details', fn($d) => $d->where('warehouse_id', $effectiveWarehouseId));
+                });
             })
             ->when(!auth()->user()->can('sales.view_all') && auth()->user()->can('sales.view_own'), function($q) {
                 $q->where('user_id', auth()->id());

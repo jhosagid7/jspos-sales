@@ -59,6 +59,7 @@ class Settings extends Component
     public $newExchangeRate;
     
     public $defaultWarehouseId;
+    public $multiBranchWarehouseMode = false;
     public $sopladosWarehouseId, $bolsasWarehouseId, $productionMaterialsWarehouseId;
     public $showSyncBagsButton = false;
     public $warehouses = [];
@@ -134,6 +135,7 @@ class Settings extends Component
             $this->salesShowDriver = (bool) $config->sales_show_driver;
             $this->salesShowDiscountPercentage = (bool) ($config->sales_show_discount_percentage ?? false);
             $this->defaultWarehouseId = $config->default_warehouse_id;
+            $this->multiBranchWarehouseMode = (bool) ($config->multi_branch_warehouse_mode ?? false);
             $this->sopladosWarehouseId = $config->soplados_warehouse_id;
             $this->bolsasWarehouseId = $config->bolsas_warehouse_id;
             $this->productionMaterialsWarehouseId = $config->production_materials_warehouse_id;
@@ -403,6 +405,7 @@ class Settings extends Component
                 'sales_show_driver' => $this->salesShowDriver,
                 'sales_show_discount_percentage' => (bool) $this->salesShowDiscountPercentage,
                 'default_warehouse_id' => $this->defaultWarehouseId,
+                'multi_branch_warehouse_mode' => $this->multiBranchWarehouseMode ? 1 : 0,
                 'soplados_warehouse_id' => $this->sopladosWarehouseId,
             'bolsas_warehouse_id' => $this->bolsasWarehouseId,
             'show_sync_bags_button' => $this->showSyncBagsButton ? 1 : 0,

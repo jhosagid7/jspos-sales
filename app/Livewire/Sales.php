@@ -1162,6 +1162,15 @@ class Sales extends Component
         }
     }
 
+    public function updatedWarehouseId($value)
+    {
+        $lockedWarehouseId = app(\App\Services\WarehouseContextService::class)->lockedWarehouseId(Auth::user(), $this->config);
+        if ($lockedWarehouseId !== null && (int) $value !== $lockedWarehouseId) {
+            $this->warehouse_id = $lockedWarehouseId;
+            $this->dispatch('noty', msg: 'Tu usuario está bloqueado al depósito de tu sede.');
+        }
+    }
+
     public function mount()
     {
         $this->trends = collect();
@@ -1175,7 +1184,7 @@ class Sales extends Component
         // Cache permissions to avoid N+1 in loops
         $this->canManageAdjustments = auth()->user()->can('sales.manage_adjustments');
         $this->canShowExchangeRate = auth()->user()->can('sales.show_exchange_rate');
-        $this->canSwitchWarehouse = auth()->user()->can('sales.switch_warehouse');
+        $this->canSwitchWarehouse = app(\App\Services\WarehouseContextService::class)->canSwitchWarehouse(auth()->user(), $this->config);
         
         // Cache module status
         $modules = config('tenant.modules', []);
@@ -2451,7 +2460,19 @@ class Sales extends Component
 
         // Determine which warehouse to use
         // If specific warehouse passed, use it. Otherwise use global selection.
-        $targetWarehouseId = $warehouseId ?? $this->warehouse_id;
+        $whContext = app(\App\Services\WarehouseContextService::class);
+        $lockedWarehouseId = $whContext->lockedWarehouseId(Auth::user(), $this->config);
+        if ($lockedWarehouseId !== null) {
+            if ($warehouseId !== null && (int) $warehouseId !== $lockedWarehouseId) {
+                $this->warehouse_id = $lockedWarehouseId;
+                $this->dispatch('noty', msg: 'Solo puedes vender stock del depósito asignado a tu sede.');
+                return;
+            }
+            $targetWarehouseId = $lockedWarehouseId;
+            $this->warehouse_id = $lockedWarehouseId;
+        } else {
+            $targetWarehouseId = $warehouseId ?? $this->warehouse_id;
+        }
 
         // VARIABLE PRICE CHECK
         if ($product->is_variable_price && $customPrice === null) {
@@ -2482,7 +2503,7 @@ class Sales extends Component
 
             // If the cart has items from a different warehouse than the one we are trying to add from
             if ($currentWarehouseId && $targetWarehouseId != $currentWarehouseId) {
-                if (!Auth::user()->can('sales.mix_warehouses')) {
+                if (!$whContext->canMixWarehouses(Auth::user(), $this->config)) {
                     $this->dispatch('noty', msg: 'No tienes permiso para mezclar productos de diferentes depósitos en una misma venta.');
                     return;
                 }

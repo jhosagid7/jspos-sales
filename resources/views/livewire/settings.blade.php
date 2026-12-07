@@ -512,6 +512,18 @@
                                         @error('defaultWarehouseId') <span class="text-danger">{{ $message }}</span> @enderror
                                     </div>
 
+                                    <div class="col-sm-12 col-md-6 mt-3 mt-md-0">
+                                        <label class="form-label">MODO MULTI-SEDE POR DEPÓSITO</label>
+                                        <div class="form-check form-switch pl-0">
+                                            <div class="custom-control custom-switch">
+                                                <input type="checkbox" class="custom-control-input" id="multiBranchWarehouseMode" wire:model="multiBranchWarehouseMode">
+                                                <label class="custom-control-label" for="multiBranchWarehouseMode">
+                                                    Cada sede/usuario usa su depósito asignado como depósito principal (bloquea ventas, inventario, reportes y cajas a su sede; Admin ve todas).
+                                                </label>
+                                            </div>
+                                        </div>
+                                    </div>
+
                                     <div class="col-sm-12 col-md-6">
                                         <label class="form-label">MODO DE VISTA DE VENTAS (PREDETERMINADO)</label>
                                         <select wire:model="salesViewMode" class="form-control">

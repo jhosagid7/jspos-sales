@@ -159,10 +159,18 @@
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     STOCK' }}
                                         </td>
                                         <td class="text-center">
+                                            @php
+                                                $displayStock = isset($branchWarehouse) && $branchWarehouse
+                                                    ? (float) ($product->warehouses->first()?->pivot?->stock_qty ?? 0)
+                                                    : $product->stock_qty;
+                                            @endphp
                                             <div>
                                                 <span
-                                                    class="badge {{ $product->stock_qty > $product->low_stock ? 'badge-light-success' : 'badge-light-danger' }} ">Stock:{{ $product->stock_qty }}</span>
+                                                    class="badge {{ $displayStock > $product->low_stock ? 'badge-light-success' : 'badge-light-danger' }} ">Stock:{{ $displayStock }}</span>
                                             </div>
+                                            @if(isset($branchWarehouse) && $branchWarehouse)
+                                                <small class="text-info d-block">{{ $branchWarehouse->name }}</small>
+                                            @endif
                                             <small>Mínimo:{{ $product->low_stock }}</small>
                                         </td>
                                         <td class="text-center">{{ $product->category->name }}</td>

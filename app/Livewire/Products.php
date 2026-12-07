@@ -57,9 +57,13 @@ class Products extends Component
                 ->toArray();
         }
 
+        $lockedWarehouseId = app(\App\Services\WarehouseContextService::class)->lockedWarehouseId();
+        $branchWarehouse = $lockedWarehouseId ? \App\Models\Warehouse::find($lockedWarehouseId) : null;
+
         return view('livewire.products.products', [
-            'products'    => $this->getProducts(),
-            'priceGroups' => \App\Models\PriceGroup::orderBy('name')->get(),
+            'products'        => $this->getProducts($lockedWarehouseId),
+            'priceGroups'     => \App\Models\PriceGroup::orderBy('name')->get(),
+            'branchWarehouse' => $branchWarehouse,
         ]);
     }
 
@@ -69,7 +73,7 @@ class Products extends Component
         $this->resetPage();
     }
 
-    function getProducts()
+    function getProducts(?int $lockedWarehouseId = null)
     {
         //php artisan config:cache
 
@@ -78,6 +82,10 @@ class Products extends Component
             
             if ($this->showDeleted) {
                 $query->onlyTrashed();
+            }
+
+            if ($lockedWarehouseId) {
+                $query->with(['warehouses' => fn($q) => $q->where('warehouses.id', $lockedWarehouseId)]);
             }
 
             if (!empty($this->search)) {

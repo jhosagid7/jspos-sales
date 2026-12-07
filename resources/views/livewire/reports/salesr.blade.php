@@ -31,6 +31,18 @@
                         </div>
                     </div>
 
+                    @if($multiBranchMode && !$isLockedToBranch)
+                    <div class="mt-3">
+                        <span class="f-14"><b>Sede / Depósito</b></span>
+                        <select wire:model="warehouse_id" class="form-control form-control-sm">
+                            <option value="">Todas las Sedes</option>
+                            @foreach ($warehouses as $wh)
+                                <option value="{{ $wh->id }}">{{ $wh->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    @endif
+
                     <div class="mt-3">
                         <span class="f-14"><b>Operador (Cajero/Oficina)</b></span>
                         <select wire:model="user_id" class="form-control form-control-sm">

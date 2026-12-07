@@ -47,6 +47,7 @@ class Configuration extends Model
         'global_commission_2_percentage',
         'logo',
         'default_warehouse_id',
+        'multi_branch_warehouse_mode',
         'check_stock_reservation',
         'backup_emails',
         'purchasing_calculation_mode',
@@ -182,6 +183,7 @@ class Configuration extends Model
         'sales_show_driver' => 'boolean',
         'sales_show_discount_percentage' => 'boolean',
         'show_sync_bags_button' => 'boolean',
+        'multi_branch_warehouse_mode' => 'boolean',
     ];
 
     public function defaultWarehouse()

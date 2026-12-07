@@ -253,6 +253,17 @@
                                         <label class="form-label">Hasta</label>
                                         <input type="date" wire:model.live="dateTo" class="form-control">
                                     </div>
+                                    @if($multiBranchMode && !$isLockedToBranch)
+                                    <div class="col-md-3 mb-2">
+                                        <label class="form-label">Sede / Depósito</label>
+                                        <select wire:model.live="selectedWarehouse" class="form-control">
+                                            <option value="">Todas las Sedes</option>
+                                            @foreach($warehouses as $wh)
+                                                <option value="{{ $wh->id }}">{{ $wh->name }}</option>
+                                            @endforeach
+                                        </select>
+                                    </div>
+                                    @endif
                                     @can('cash_register.view_all')
                                     <div class="col-md-3">
                                         <label class="form-label">Usuario</label>

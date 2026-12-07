@@ -34,6 +34,10 @@ class CashRegister extends Component
     public $dateTo = '';
     public $selectedUser = null;
     public $users = [];
+    public $selectedWarehouse = '';
+    public $warehouses = [];
+    public $multiBranchMode = false;
+    public $isLockedToBranch = false;
 
     // Propiedades para Modal de Detalles
     public $selectedRegister = null;
@@ -49,8 +53,22 @@ class CashRegister extends Component
         $this->dateFrom = now()->startOfMonth()->format('Y-m-d');
         $this->dateTo = now()->format('Y-m-d');
         
+        $whCtx = app(\App\Services\WarehouseContextService::class);
+        $this->multiBranchMode = $whCtx->isEnabled();
+        $lockedWhId = $whCtx->lockedWarehouseId();
+        $this->isLockedToBranch = $lockedWhId !== null;
+
+        if ($this->multiBranchMode) {
+            $this->warehouses = \App\Models\Warehouse::where('is_active', 1)->orderBy('name')->get();
+        }
+
         // Cargar usuarios para el filtro (solo si tiene permiso de ver todo)
-        if (Auth::user()->can('cash_register.view_all')) {
+        if ($lockedWhId !== null) {
+            $this->selectedWarehouse = $lockedWhId;
+            if (Auth::user()->can('cash_register.view_all')) {
+                $this->users = User::where('warehouse_id', $lockedWhId)->orderBy('name')->get();
+            }
+        } elseif (Auth::user()->can('cash_register.view_all')) {
             $this->users = User::orderBy('name')->get();
         }
 
@@ -253,6 +271,14 @@ class CashRegister extends Component
                 ->where('status', 'closed')
                 ->whereBetween('closing_date', [$this->dateFrom . ' 00:00:00', $this->dateTo . ' 23:59:59']);
             
+            $whCtx = app(\App\Services\WarehouseContextService::class);
+            $lockedWhId = $whCtx->lockedWarehouseId();
+            $effectiveWhId = $lockedWhId ?? ($whCtx->isEnabled() && !empty($this->selectedWarehouse) ? (int) $this->selectedWarehouse : null);
+
+            if ($effectiveWhId !== null) {
+                $query->whereHas('user', fn($u) => $u->where('warehouse_id', $effectiveWhId));
+            }
+
             // Permisos de visualización
             if (!Auth::user()->can('cash_register.view_all')) {
                 // Si no puede ver todo, solo ve lo suyo

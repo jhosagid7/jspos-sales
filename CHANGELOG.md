@@ -1,3 +1,16 @@
+## [1.10.496] - 2026-12-07
+
+### Added (Modo Multi-Sede por Depósito — Opt-In, Apagado por Defecto)
+- **Configuración Opt-In (`multi_branch_warehouse_mode`, migración `2026_12_07_090000_add_multi_branch_warehouse_mode_to_configurations_table.php`)**:
+  - Interruptor en *Configuración → Modo Multi-Sede por Depósito* (apagado por defecto = `false`, cero impacto en instalaciones actuales en producción).
+  - Escalable a cualquier número de sedes/depósitos (2, 6, 15, etc.) conectados a un mismo servidor central.
+- **Servicio Central `WarehouseContextService`**:
+  - Cuando el modo está activo, el depósito asignado a cada usuario no-Admin actúa como su depósito principal efectivo (`lockedWarehouseId`), mientras que `Admin / Super Admin / Gerente` mantiene visibilidad total de todas las sedes.
+- **Aislamiento por Sede cuando está activo**:
+  - **POS (`Sales`)**: Bloquea el selector de depósito y valida en backend (`AddProduct` + `updatedWarehouseId`) que el usuario de sede solo venda y descuente stock de su depósito asignado (impide cambiar o mezclar depósitos).
+  - **Productos (`Products`)**: Muestra al usuario de sede el stock específico de su depósito asignado (sin N+1, con etiqueta de su sede); Admin sigue viendo el stock global.
+  - **Reportes de Ventas (`SalesReport`) y Cajas (`CashRegister`, `CashCount`)**: Usuario de sede solo ve ventas, arqueos y cierres de caja de su sede; Admin ve todas las sedes y cuenta con selector **Sede / Depósito** para auditar individualmente o consolidado.
+
 ## [1.10.495] - 2026-12-04
 
 ### Fixed & Enhanced (Audio Confiable y Notificaciones Distintivas Arriba a la Derecha)

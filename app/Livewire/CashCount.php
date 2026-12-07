@@ -45,7 +45,10 @@ class CashCount extends Component
     {
         session(['map' => '', 'child' => 'Arqueo de Caja', 'rest' => '', 'pos' => 'Finanzas y Auditoría']);
 
-        $this->users = User::orderBy('name')->get();
+        $lockedWhId = app(\App\Services\WarehouseContextService::class)->lockedWarehouseId();
+        $this->users = $lockedWhId !== null
+            ? User::where('warehouse_id', $lockedWhId)->orderBy('name')->get()
+            : User::orderBy('name')->get();
         $config = \App\Models\Configuration::first();
         if ($config && !$config->isMulticurrency()) {
             $this->currencies = Currency::where('is_primary', 1)->get();
@@ -105,7 +108,11 @@ class CashCount extends Component
     private function processCalculations($dFrom, $dTo)
     {
         try {
+            $lockedWhId = app(\App\Services\WarehouseContextService::class)->lockedWarehouseId();
             $sales = Sale::whereBetween('created_at', [$dFrom, $dTo])
+                ->when($lockedWhId !== null, function ($qry) use ($lockedWhId) {
+                    $qry->whereHas('user', fn($u) => $u->where('warehouse_id', $lockedWhId));
+                })
                 ->when($this->user_id != 0, function ($qry) {
                     $qry->where('user_id', $this->user_id);
                 })
