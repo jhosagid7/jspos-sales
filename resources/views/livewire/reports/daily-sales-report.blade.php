@@ -28,6 +28,24 @@
                         </div>
                     </div>
 
+                    @if($multiBranchMode && !$isLockedToBranch)
+                    <div class="mt-3 p-2 rounded border bg-light">
+                        <span class="f-14"><b>Sede / Depósito</b></span>
+                        <select wire:model.live="warehouse_id" class="form-control form-control-sm mt-1">
+                            <option value="">Todas las Sedes</option>
+                            @foreach ($warehouses as $wh)
+                                <option value="{{ $wh->id }}">{{ $wh->name }}</option>
+                            @endforeach
+                        </select>
+                        <div class="custom-control custom-switch mt-2">
+                            <input type="checkbox" class="custom-control-input" id="separateByBranchSwitch" wire:model.live="separateByBranch">
+                            <label class="custom-control-label small font-weight-bold" for="separateByBranchSwitch">
+                                Separar reporte por Sedes
+                            </label>
+                        </div>
+                    </div>
+                    @endif
+
                     <div class="mt-3">
                         <span class="f-14"><b>Usuario</b></span>
                         <select wire:model="user_id" class="form-control form-control-sm">
@@ -72,6 +90,9 @@
                         <span class="f-14"><b>Agrupar por</b></span>
                         <select wire:model='groupBy' class="form-control">
                             <option value="none">Ninguno</option>
+                            @if($multiBranchMode && !$isLockedToBranch)
+                                <option value="warehouse_id">Sede / Depósito</option>
+                            @endif
                             <option value="customer_id">Cliente</option>
                             <option value="date">Fecha</option>
                             <option value="seller_id">Vendedor</option>
@@ -153,6 +174,21 @@
                                 ${{ round($totales, 2) }}</span>
                         </div>
                     </div>
+                    @if($multiBranchMode && !empty($branchSummary))
+                    <div class="row mt-3">
+                        @foreach($branchSummary as $br)
+                        <div class="col-sm-6 col-md-4 col-lg-3 mb-2">
+                            <div class="p-2 border rounded bg-light d-flex justify-content-between align-items-center">
+                                <div>
+                                    <div class="font-weight-bold text-dark" style="font-size: 0.8rem;">{{ $br['name'] }}</div>
+                                    <small class="text-muted">{{ $br['count'] }} ventas</small>
+                                </div>
+                                <span class="badge badge-primary" style="font-size: 0.85rem;">${{ number_format($br['net_usd'], 2) }}</span>
+                            </div>
+                        </div>
+                        @endforeach
+                    </div>
+                    @endif
                     <div class="mt-3 table-responsive">
                         <table class="table table-responsive-md table-hover" id="tblSalesRpt">
                             <thead class="thead-primary">

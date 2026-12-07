@@ -139,14 +139,19 @@ class ReportController extends Controller
         $searchFolio = $request->get('searchFolio');
         $groupBy = $request->get('groupBy', 'none');
 
+        $whCtx = app(\App\Services\WarehouseContextService::class);
+        $lockedWhId = $whCtx->lockedWarehouseId();
+        $reqWhId = $request->get('warehouse_id');
+        $effectiveWhId = $lockedWhId ?? ($whCtx->isEnabled() && !empty($reqWhId) ? (int) $reqWhId : null);
+
         $dFrom = $dateFrom ? \Carbon\Carbon::parse($dateFrom)->startOfDay() : null;
         $dTo = $dateTo ? \Carbon\Carbon::parse($dateTo)->endOfDay() : null;
 
         $sales = \App\Models\Sale::with([
                 'customer', 
                 'seller',
-                'details', 
-                'user', 
+                'details.warehouse', 
+                'user.warehouse', 
                 'paymentDetails' => function($q) use ($dFrom, $dTo) {
                     if ($dFrom && $dTo) $q->whereBetween('created_at', [$dFrom, $dTo]);
                     $q->with(['zelleRecord', 'bankRecord.bank']);
@@ -158,6 +163,12 @@ class ReportController extends Controller
                     if ($dFrom && $dTo) $q->whereBetween('created_at', [$dFrom, $dTo]);
                 }
             ])
+            ->when($effectiveWhId !== null, function ($q) use ($effectiveWhId) {
+                $q->where(function ($sub) use ($effectiveWhId) {
+                    $sub->whereHas('user', fn($u) => $u->where('warehouse_id', $effectiveWhId))
+                        ->orWhereHas('details', fn($d) => $d->where('warehouse_id', $effectiveWhId));
+                });
+            })
             ->when($dFrom && $dTo, function($q) use ($dFrom, $dTo) {
                 $q->whereBetween('created_at', [$dFrom, $dTo]);
             })
@@ -207,6 +218,10 @@ class ReportController extends Controller
                     $name = $seller->name ?? 'SIN VENDEDOR';
                 } elseif ($groupBy == 'date') {
                     $key = $sale->created_at->format('Y-m-d'); $name = $sale->created_at->format('d/m/Y');
+                } elseif ($groupBy == 'warehouse_id') {
+                    $wh = $sale->details->first()?->warehouse ?? $sale->user?->warehouse;
+                    $key = $wh ? 'WH_' . $wh->id : 'WH_NA';
+                    $name = $wh ? $wh->name : 'SIN SEDE';
                 }
                 if (!isset($data[$key])) { $data[$key] = ['name' => $name, 'sales' => [], 'total_usd' => 0]; }
                 $data[$key]['sales'][] = $sale;

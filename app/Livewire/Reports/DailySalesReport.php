@@ -28,17 +28,62 @@ class DailySalesReport extends Component
     public $reportFormat = 'detailed'; // detailed, summarized
     public $includeDetails = false;
     public $groupBy = 'none';
+    public $warehouses = [], $warehouse_id = '';
+    public $multiBranchMode = false, $isLockedToBranch = false, $separateByBranch = false;
+    public $branchSummary = [];
 
     public $showPdfModal = false;
     public $pdfUrl = '';
+
+    public function updatedSeparateByBranch($value)
+    {
+        if ($value) {
+            $this->warehouse_id = '';
+            $this->groupBy = 'warehouse_id';
+        } elseif ($this->groupBy === 'warehouse_id') {
+            $this->groupBy = 'none';
+        }
+    }
+
+    public function updatedWarehouseId($value)
+    {
+        $whCtx = app(\App\Services\WarehouseContextService::class);
+        $lockedWhId = $whCtx->lockedWarehouseId();
+        if ($lockedWhId !== null) {
+            $this->warehouse_id = $lockedWhId;
+            $this->separateByBranch = false;
+            return;
+        }
+        if (!empty($value)) {
+            $this->separateByBranch = false;
+            if ($this->groupBy === 'warehouse_id') {
+                $this->groupBy = 'none';
+            }
+        }
+    }
 
     function mount()
     {
         session()->forget('daily_sale_customer');
         session(['map' => "TOTAL COSTO $0.00", 'child' => 'TOTAL VENTA $0.00', 'rest' => 'GANANCIA: $0.00 / MARGEN: 0.00%', 'pos' => 'Reporte de Ventas Diarias']);
 
-        $this->users = User::orderBy('name')->get();
-        $this->sellers = User::sellers()->orderBy('name')->get();
+        $whCtx = app(\App\Services\WarehouseContextService::class);
+        $this->multiBranchMode = $whCtx->isEnabled();
+        $lockedWhId = $whCtx->lockedWarehouseId();
+        $this->isLockedToBranch = $lockedWhId !== null;
+
+        if ($this->multiBranchMode) {
+            $this->warehouses = \App\Models\Warehouse::where('is_active', 1)->orderBy('name')->get();
+        }
+
+        if ($lockedWhId !== null) {
+            $this->warehouse_id = $lockedWhId;
+            $this->users = User::where('warehouse_id', $lockedWhId)->orderBy('name')->get();
+            $this->sellers = User::sellers()->where('warehouse_id', $lockedWhId)->orderBy('name')->get();
+        } else {
+            $this->users = User::orderBy('name')->get();
+            $this->sellers = User::sellers()->orderBy('name')->get();
+        }
         
         $config = \App\Models\Configuration::first();
         if ($config && !$config->isMulticurrency()) {
@@ -84,10 +129,14 @@ class DailySalesReport extends Component
                 $dTo = Carbon::parse($this->dateTo)->endOfDay();
             }
 
+            $whCtx = app(\App\Services\WarehouseContextService::class);
+            $lockedWhId = $whCtx->lockedWarehouseId();
+            $effectiveWhId = $lockedWhId ?? ($whCtx->isEnabled() && !empty($this->warehouse_id) ? (int) $this->warehouse_id : null);
+
             $sales = Sale::with([
                 'customer', 
-                'details', 
-                'user', 
+                'details.warehouse', 
+                'user.warehouse', 
                 'paymentDetails' => function($q) use ($dFrom, $dTo) {
                     if ($dFrom && $dTo) $q->whereBetween('created_at', [$dFrom, $dTo]);
                 },
@@ -98,6 +147,12 @@ class DailySalesReport extends Component
                     if ($dFrom && $dTo) $q->whereBetween('created_at', [$dFrom, $dTo]);
                 }
             ])
+                ->when($effectiveWhId !== null, function ($q) use ($effectiveWhId) {
+                    $q->where(function ($sub) use ($effectiveWhId) {
+                        $sub->whereHas('user', fn($u) => $u->where('warehouse_id', $effectiveWhId))
+                            ->orWhereHas('details', fn($d) => $d->where('warehouse_id', $effectiveWhId));
+                    });
+                })
                 ->when($this->searchFolio, function($q) {
                     $q->where(function($sub) {
                         $sub->where('id', 'like', "%{$this->searchFolio}%")
@@ -129,7 +184,13 @@ class DailySalesReport extends Component
                 ->paginate($this->pagination);
 
             // Calculate totals
-             $salesQuery = Sale::when($this->searchFolio, function($q) {
+             $salesQuery = Sale::when($effectiveWhId !== null, function ($q) use ($effectiveWhId) {
+                    $q->where(function ($sub) use ($effectiveWhId) {
+                        $sub->whereHas('user', fn($u) => $u->where('warehouse_id', $effectiveWhId))
+                            ->orWhereHas('details', fn($d) => $d->where('warehouse_id', $effectiveWhId));
+                    });
+                })
+                ->when($this->searchFolio, function($q) {
                     $q->where(function($sub) {
                         $sub->where('id', 'like', "%{$this->searchFolio}%")
                             ->orWhere('invoice_number', 'like', "%{$this->searchFolio}%");
@@ -162,6 +223,8 @@ class DailySalesReport extends Component
             
             // Use the actual collection to calculate accurate net totals for the header
             $allSales = $salesQuery->with([
+                'details.warehouse',
+                'user.warehouse',
                 'returns' => function($q) use ($dFrom, $dTo) {
                     if ($dFrom && $dTo) $q->whereBetween('created_at', [$dFrom, $dTo]);
                 }
@@ -178,11 +241,41 @@ class DailySalesReport extends Component
 
             $this->totales = $netTotalUSD;
 
+            // Build per-branch summary cards when Separate-by-Branch mode is active
+            $this->branchSummary = [];
+            if ($this->multiBranchMode && ($this->separateByBranch || $this->groupBy === 'warehouse_id')) {
+                $summaryByWh = [];
+                foreach ($allSales as $s) {
+                    $wh = $s->details->first()?->warehouse ?? $s->user?->warehouse;
+                    $whKey = $wh ? (string) $wh->id : 'NA';
+                    $whName = $wh ? $wh->name : 'SIN SEDE';
+                    $retUSD = $s->returns->where('status', 'approved')
+                        ->sum(function ($r) use ($s) {
+                            $rate = $s->primary_exchange_rate > 0 ? $s->primary_exchange_rate : 1;
+                            return $r->total_returned / $rate;
+                        });
+                    $netSale = $s->total_usd - $retUSD;
+                    if (!isset($summaryByWh[$whKey])) {
+                        $summaryByWh[$whKey] = ['name' => $whName, 'count' => 0, 'net_usd' => 0.0];
+                    }
+                    $summaryByWh[$whKey]['count']++;
+                    $summaryByWh[$whKey]['net_usd'] += $netSale;
+                }
+                $this->branchSummary = array_values($summaryByWh);
+            }
+
             // Calculate Total Cost (Netted by returns)
             $totalCostQuery = DB::table('sale_details')
                 ->join('sales', 'sale_details.sale_id', '=', 'sales.id')
                 ->join('products', 'sale_details.product_id', '=', 'products.id')
-                ->join('customers', 'sales.customer_id', '=', 'customers.id') 
+                ->join('customers', 'sales.customer_id', '=', 'customers.id')
+                ->leftJoin('users', 'sales.user_id', '=', 'users.id')
+                ->when($effectiveWhId !== null, function ($q) use ($effectiveWhId) {
+                    $q->where(function ($sub) use ($effectiveWhId) {
+                        $sub->where('sale_details.warehouse_id', $effectiveWhId)
+                            ->orWhere('users.warehouse_id', $effectiveWhId);
+                    });
+                })
                 ->when($this->searchFolio, function($q) {
                     $q->where(function($sub) {
                         $sub->where('sales.id', 'like', "%{$this->searchFolio}%")
@@ -252,15 +345,25 @@ class DailySalesReport extends Component
             $dTo = Carbon::parse($this->dateTo)->endOfDay();
         }
 
+        $whCtx = app(\App\Services\WarehouseContextService::class);
+        $lockedWhId = $whCtx->lockedWarehouseId();
+        $effectiveWhId = $lockedWhId ?? ($whCtx->isEnabled() && !empty($this->warehouse_id) ? (int) $this->warehouse_id : null);
+
         $sales = Sale::with([
                 'customer', 
                 'seller',
-                'details', 
-                'user', 
+                'details.warehouse', 
+                'user.warehouse', 
                 'paymentDetails' => fn($q) => $q->whereBetween('created_at', [$dFrom, $dTo]),
                 'changeDetails' => fn($q) => $q->whereBetween('created_at', [$dFrom, $dTo]),
                 'returns' => fn($q) => $q->whereBetween('created_at', [$dFrom, $dTo])
             ])
+            ->when($effectiveWhId !== null, function ($q) use ($effectiveWhId) {
+                $q->where(function ($sub) use ($effectiveWhId) {
+                    $sub->whereHas('user', fn($u) => $u->where('warehouse_id', $effectiveWhId))
+                        ->orWhereHas('details', fn($d) => $d->where('warehouse_id', $effectiveWhId));
+                });
+            })
             ->when($this->searchFolio, function($q) {
                 $q->where(function($sub) {
                     $sub->where('id', 'like', "%{$this->searchFolio}%")
@@ -308,6 +411,10 @@ class DailySalesReport extends Component
                     $name = $seller->name ?? 'SIN VENDEDOR';
                 } elseif ($this->groupBy == 'date') {
                     $key = $sale->created_at->format('Y-m-d'); $name = $sale->created_at->format('d/m/Y');
+                } elseif ($this->groupBy == 'warehouse_id') {
+                    $wh = $sale->details->first()?->warehouse ?? $sale->user?->warehouse;
+                    $key = $wh ? 'WH_' . $wh->id : 'WH_NA';
+                    $name = $wh ? $wh->name : 'SIN SEDE';
                 }
                 if (!isset($data[$key])) { $data[$key] = ['name' => $name, 'sales' => [], 'total_usd' => 0, 'net_total_usd' => 0]; }
                 $data[$key]['sales'][] = $sale;
@@ -572,17 +679,22 @@ class DailySalesReport extends Component
 
     public function openPdfPreview()
     {
+        $whCtx = app(\App\Services\WarehouseContextService::class);
+        $lockedWhId = $whCtx->lockedWarehouseId();
+        $effectiveWhId = $lockedWhId ?? ($whCtx->isEnabled() && !empty($this->warehouse_id) ? (int) $this->warehouse_id : null);
+
         $params = [
             'dateFrom' => $this->dateFrom,
             'dateTo' => $this->dateTo,
             'user_id' => $this->user_id,
             'seller_id' => $this->seller_id,
             'customer_id' => $this->customer ? $this->customer['id'] : null,
+            'warehouse_id' => $effectiveWhId,
             'type' => $this->type,
             'searchFolio' => $this->searchFolio,
             'reportFormat' => $this->reportFormat,
             'includeDetails' => $this->includeDetails,
-            'groupBy' => $this->groupBy,
+            'groupBy' => $this->separateByBranch ? 'warehouse_id' : $this->groupBy,
         ];
 
         $this->pdfUrl = route('reports.daily.sales.pdf', $params);

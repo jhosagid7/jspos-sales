@@ -1,3 +1,10 @@
+## [1.10.502] - 2026-12-07
+
+### Added (Reporte de Ventas Diarias Multi-Sede: Filtro por Sede y Separado por Sedes)
+- **`DailySalesReport` + `ReportController::dailySalesPdf` + `SaleDetail::warehouse()`**:
+  - Cuando **Modo Multi-Sede** está activo, los usuarios de sede ven únicamente las ventas diarias de su sede (en pantalla y PDF).
+  - Para **Admin / Super Admin / Gerente**, se agregó el selector **`Sede / Depósito`** (filtrar una sede puntual o todas), la opción **`Agrupar por → Sede / Depósito`** y el switch **`Separar reporte por Sedes`**, mostrando tarjetas de resumen por sede en pantalla y bloques separados por sede en el PDF.
+
 ## [1.10.501] - 2026-12-07
 
 ### Added (Visualización de Descripción / Compatibilidad en el Buscador del POS)
