@@ -524,6 +524,18 @@
                                         </div>
                                     </div>
 
+                                    <div class="col-sm-12 col-md-6 mt-3">
+                                        <label class="form-label">EXIGIR APERTURA Y CIERRE DE CAJA (TURNOS)</label>
+                                        <div class="form-check form-switch pl-0">
+                                            <div class="custom-control custom-switch">
+                                                <input type="checkbox" class="custom-control-input" id="requireCashRegisterOpen" wire:model="requireCashRegisterOpen">
+                                                <label class="custom-control-label" for="requireCashRegisterOpen">
+                                                    Exigir abrir caja antes de vender. Si está apagado, el POS entra directo en modo continuo (caja automática silenciosa).
+                                                </label>
+                                            </div>
+                                        </div>
+                                    </div>
+
                                     <div class="col-sm-12 col-md-6">
                                         <label class="form-label">MODO DE VISTA DE VENTAS (PREDETERMINADO)</label>
                                         <select wire:model="salesViewMode" class="form-control">

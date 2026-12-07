@@ -1,3 +1,12 @@
+## [1.10.497] - 2026-12-07
+
+### Added (Apertura/Cierre de Caja Opcional — Modo Continuo por Defecto)
+- **Configuración `require_cash_register_open` (migración `2026_12_07_100000_add_require_cash_register_open_to_configurations_table.php`)**:
+  - En instalaciones nuevas arranca en `OFF` (`false`): los usuarios entran directo al POS sin ver la pantalla obligatoria de *"Abrir Caja"*, y `CashRegisterService` abre silenciosamente una caja automática continua en segundo plano para que todos los movimientos financieros, abonos y arqueos sigan funcionando intactos.
+  - En bases de datos existentes que ya tengan historial de cajas cerradas (`status = 'closed'`), la migración conserva automáticamente `ON` (`true`) para cero sorpresas en clientes actuales en producción.
+  - Interruptor configurable en *Configuración → EXIGIR APERTURA Y CIERRE DE CAJA (TURNOS)*.
+- **Protección contra recursión en `CashRegisterService::hasOpenRegister()`** y cobertura automatizada en `tests/Feature/CashRegisterOptionalModeTest.php`.
+
 ## [1.10.496] - 2026-12-07
 
 ### Added (Modo Multi-Sede por Depósito — Opt-In, Apagado por Defecto)

@@ -22,10 +22,13 @@ class CashRegisterService
             ->where('status', 'open')
             ->first();
 
-        if (in_array('module_pos_optimizations', config('tenant.modules', []))) {
+        $config = \App\Models\Configuration::first();
+        $continuousMode = $config ? !($config->require_cash_register_open ?? false) : false;
+
+        if ($continuousMode || in_array('module_pos_optimizations', config('tenant.modules', []))) {
             if (!$register && $userId) {
                 try {
-                    $register = $this->openRegister($userId, [], 'Apertura automática de caja para POS');
+                    $register = $this->openRegister($userId, [], 'Caja automática (modo continuo)');
                 } catch (\Exception $e) {
                     \Log::error("Failed to auto-open cash register for user {$userId}: " . $e->getMessage());
                 }
@@ -36,20 +39,18 @@ class CashRegisterService
     }
 
     /**
-     * Verifica si el usuario tiene una caja abierta
+     * Verifica si el usuario tiene una caja abierta (consulta directa sin auto-apertura)
      */
     public function hasOpenRegister($userId = null)
     {
-        if (in_array('module_pos_optimizations', config('tenant.modules', []))) {
-            $userId = $userId ?? Auth::id();
-            if (!$userId) return false;
-            
-            return CashRegister::where('user_id', $userId)
-                ->where('status', 'open')
-                ->exists();
+        $userId = $userId ?? Auth::id();
+        if (!$userId) {
+            return false;
         }
 
-        return $this->getActiveCashRegister($userId) !== null;
+        return CashRegister::where('user_id', $userId)
+            ->where('status', 'open')
+            ->exists();
     }
 
     /**
