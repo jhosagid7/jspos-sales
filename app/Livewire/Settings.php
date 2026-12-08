@@ -932,6 +932,13 @@ class Settings extends Component
             // Reload currencies in session
             $this->loadCurrencies();
 
+            // Sync updated rates and history to VPS web portal immediately (non-blocking)
+            try {
+                app(\App\Services\VpsSyncService::class)->pushPaymentMethods();
+            } catch (\Throwable $syncEx) {
+                \Illuminate\Support\Facades\Log::warning('VPS Sync PaymentMethods after rate update failed: ' . $syncEx->getMessage());
+            }
+
             // Send email and WhatsApp notifications
             try {
                 $companyName = strtoupper($config->business_name ?: 'SISTEMA');

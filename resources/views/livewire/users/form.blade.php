@@ -245,7 +245,7 @@
                                     </small>
                                 </div>
 
-                                {{-- Permiso de Toma de Pedidos en Portal Web (Vendedor) --}}
+                                {{-- Permiso de Toma de Pedidos y Visibilidad de Tasa en Portal Web (Vendedor) --}}
                                 <div class="col-sm-12 mt-3 p-3 bg-light rounded border">
                                     <div class="form-check form-switch pl-0">
                                         <div class="custom-control custom-switch">
@@ -257,6 +257,18 @@
                                     </div>
                                     <small class="text-muted d-block mt-1">
                                         Encendido por defecto. Si se apaga, este vendedor podrá consultar clientes y facturas en el Portal Web, pero <strong>no podrá emitir pedidos</strong> para ninguno de sus clientes.
+                                    </small>
+
+                                    <div class="form-check form-switch pl-0 mt-3 pt-2 border-top">
+                                        <div class="custom-control custom-switch">
+                                            <input type="checkbox" class="custom-control-input" id="canViewUsdExchangeRateUserSwitch" wire:model="user.can_view_usd_exchange_rate">
+                                            <label class="custom-control-label font-weight-bold text-dark" for="canViewUsdExchangeRateUserSwitch" style="cursor: pointer;">
+                                                <i class="fa fa-eye text-info mr-1"></i> Mostrar Tasa de Cambio en Pagos Web (Modalidad USD)
+                                            </label>
+                                        </div>
+                                    </div>
+                                    <small class="text-muted d-block mt-1">
+                                        Apagado por defecto. Si se enciende, este vendedor podrá ver (en solo lectura) la tasa aplicada al registrar pagos en Bolívares para facturas en modalidad USD.
                                     </small>
                                 </div>
 

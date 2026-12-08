@@ -57,6 +57,7 @@ class User extends Authenticatable
         'is_shared_terminal',
         'notify_web_orders',
         'can_place_web_orders',
+        'can_view_usd_exchange_rate',
         'notify_web_payments',
     ];
 
@@ -92,6 +93,7 @@ class User extends Authenticatable
         'is_shared_terminal' => 'boolean',
         'notify_web_orders' => 'boolean',
         'can_place_web_orders' => 'boolean',
+        'can_view_usd_exchange_rate' => 'boolean',
         'notify_web_payments' => 'boolean',
         'theme' => 'array',
     ];

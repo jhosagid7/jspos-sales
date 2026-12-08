@@ -1,3 +1,14 @@
+## [1.10.506] - 2026-12-08
+
+### Added (Historial de Tasas por Fecha y Visibilidad de Tasa por Vendedor para Portal Web)
+- **Migración `2026_12_08_180000_add_can_view_usd_exchange_rate_to_users_table.php`**:
+  - Nuevo switch en *Usuarios → Mostrar Tasa de Cambio en Pagos Web (Modalidad USD)* (`users.can_view_usd_exchange_rate`, apagado por defecto).
+- **`VpsSyncService::pushPaymentMethods()` + `Settings::updateRates()`**:
+  - Sincroniza automáticamente hacia `jspedidos` los últimos 500 registros de `exchange_rate_histories` (`BCV` y `BinanceReal` sin margen) para calcular el equivalente en USD según la fecha exacta del pago y la modalidad de la factura (`BCV` o `USD`).
+  - Al actualizar tasas en *Configuración*, dispara la sincronización inmediata hacia el portal web.
+- **`VpsSyncService::pushSellers()`**:
+  - Envía `can_view_usd_exchange_rate` por vendedor.
+
 ## [1.10.505] - 2026-12-08
 
 ### Added (Control de Pedidos Web en 3 Niveles + Días Vencidos y Acuerdo Especial por Cliente)

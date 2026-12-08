@@ -344,6 +344,7 @@ class VpsSyncService
                         'profile' => $u->profile,
                         'is_active' => $isActive,
                         'can_place_web_orders' => (bool) ($u->can_place_web_orders ?? true),
+                        'can_view_usd_exchange_rate' => (bool) ($u->can_view_usd_exchange_rate ?? false),
                         'can_view_all_customers' => $canViewAll,
                         'shared_seller_ids' => $sharedIds,
                         'allowed_bank_ids' => $u->banks->pluck('id')->map(fn ($id) => (int) $id)->values()->all(),
@@ -1543,6 +1544,25 @@ class VpsSyncService
         $bcvRate = (float) (ExchangeRateHistory::where('rate_type', 'BCV')->orderByDesc('created_at')->value('rate') ?? ($config->bcv_rate ?? 0));
         $binanceRate = (float) (ExchangeRateHistory::where('rate_type', 'BinanceReal')->orderByDesc('created_at')->value('rate') ?? ($config->binance_rate ?? 0));
 
+        $rateHistory = ExchangeRateHistory::whereIn('rate_type', ['BCV', 'BinanceReal'])
+            ->where('rate', '>', 0)
+            ->orderByDesc('created_at')
+            ->limit(500)
+            ->get()
+            ->map(function (ExchangeRateHistory $h) {
+                $ts = $h->created_at ? Carbon::parse($h->created_at) : now();
+                return [
+                    'id' => (int) $h->id,
+                    'rate_type' => (string) $h->rate_type,
+                    'rate' => round((float) $h->rate, 4),
+                    'period' => $h->period ? (string) $h->period : null,
+                    'effective_date' => $ts->toDateString(),
+                    'recorded_at' => $ts->toIso8601String(),
+                ];
+            })
+            ->values()
+            ->all();
+
         try {
             $response = Http::withHeaders([
                 'X-Sync-Token' => $this->token,
@@ -1553,6 +1573,7 @@ class VpsSyncService
                 'currencies' => $currencies,
                 'bcv_rate' => $bcvRate > 0 ? $bcvRate : null,
                 'binance_rate' => $binanceRate > 0 ? $binanceRate : null,
+                'exchange_rate_history' => $rateHistory,
             ]);
 
             if ($response->successful()) {
