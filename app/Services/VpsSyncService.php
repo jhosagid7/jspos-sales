@@ -67,12 +67,15 @@ class VpsSyncService
             ->toArray();
 
         try {
+            $overdueBlockDays = max(0, (int) (\App\Models\Configuration::first()?->portal_overdue_block_days ?? 0));
+
             $response = Http::withHeaders([
                 'X-Sync-Token' => $this->token,
                 'Accept' => 'application/json',
             ])->timeout(60)->post("{$this->baseUrl}/api/sync/catalog", [
                 'full' => true,
                 'check_stock_reservation' => $ctx['check_stock_reservation'],
+                'portal_overdue_block_days' => $overdueBlockDays,
                 'products' => $products,
             ]);
 

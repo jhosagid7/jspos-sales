@@ -536,6 +536,15 @@
                                         </div>
                                     </div>
 
+                                    <div class="col-sm-12 col-md-6 mt-3">
+                                        <label class="form-label">DÍAS VENCIDOS PARA BLOQUEAR PEDIDOS WEB (PORTAL)</label>
+                                        <input wire:model="portalOverdueBlockDays" class="form-control" type="number" min="0" max="365" step="1" placeholder="0">
+                                        <small class="text-muted">
+                                            <strong>0 = Solo aviso amable (no bloquea).</strong> Si pones ej. <strong>15</strong>, bloquea pedidos web a clientes con facturas vencidas &ge; 15 días sin pago en revisión.
+                                        </small>
+                                        @error('portalOverdueBlockDays') <span class="text-danger">{{ $message }}</span> @enderror
+                                    </div>
+
                                     <div class="col-sm-12 col-md-6">
                                         <label class="form-label">MODO DE VISTA DE VENTAS (PREDETERMINADO)</label>
                                         <select wire:model="salesViewMode" class="form-control">

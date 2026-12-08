@@ -1,3 +1,11 @@
+## [1.10.503] - 2026-12-08
+
+### Added (Política Centralizada de Facturas Vencidas para Pedidos Web)
+- **Configuración `portal_overdue_block_days` (migración `2026_12_08_100000_add_portal_overdue_block_days_to_configurations_table.php`)**:
+  - Nuevo campo en *Configuración → DÍAS VENCIDOS PARA BLOQUEAR PEDIDOS WEB (PORTAL)* (por defecto `0` = solo aviso amable, sin bloquear).
+  - Si se configura `> 0` (ej. `15`), bloquea pedidos web en `jspedidos` a clientes con facturas vencidas `>= X` días sin pago `En Revisión` que las cubra.
+  - Sincronizado automáticamente al VPS dentro de `VpsSyncService::pushCatalog()`.
+
 ## [1.10.502] - 2026-12-07
 
 ### Added (Reporte de Ventas Diarias Multi-Sede: Filtro por Sede y Separado por Sedes)
