@@ -102,7 +102,7 @@ class BagCatalogSyncService
     /**
      * Build the base query for factory bag products eligible for JSBolsas Pro sync.
      */
-    public static function getFactoryProductsQuery()
+    public static function getFactoryProductsQuery(bool $includeTrashed = false)
     {
         $supplierIds = array_values(array_unique(array_filter([
             self::LEGACY_SUPPLIER_ID,
@@ -114,7 +114,9 @@ class BagCatalogSyncService
             self::resolveFactoryCategoryId(),
         ])));
 
-        return Product::query()
+        $query = $includeTrashed ? Product::withTrashed() : Product::query();
+
+        return $query
             ->where(function ($q) use ($supplierIds, $categoryIds) {
                 $q->whereIn('supplier_id', $supplierIds)
                     ->orWhereIn('category_id', $categoryIds)
@@ -189,6 +191,7 @@ class BagCatalogSyncService
             'pos_reference_price' => (float) ($product->price ?? 0),
             'is_variable_quantity' => (bool) ($product->is_variable_quantity ?? false),
             'is_active' => $isActive,
+            'deleted' => !$isActive,
         ];
     }
 
@@ -254,6 +257,28 @@ class BagCatalogSyncService
         }
 
         $eligible = $products->filter(fn (Product $p) => self::isFactoryProduct($p))->values();
+
+        // Si existen un producto eliminado y otro activo con el mismo SKU normalizado, no enviar la baja para evitar desactivar el activo
+        $activeSkus = [];
+        foreach ($eligible as $p) {
+            if (!$p->trashed()) {
+                $normSku = strtoupper(trim((string) ($p->sku ?? '')));
+                if ($normSku !== '') {
+                    $activeSkus[$normSku] = true;
+                }
+            }
+        }
+
+        $eligible = $eligible->reject(function (Product $p) use ($activeSkus) {
+            if (!$p->trashed()) {
+                return false;
+            }
+            $normSku = strtoupper(trim((string) ($p->sku ?? '')));
+            return $normSku !== '' && isset($activeSkus[$normSku]);
+        })->sortBy(function (Product $p) {
+            return sprintf('%d-%010d', $p->trashed() ? 0 : 1, (int) $p->id);
+        })->values();
+
         $totalCount = $eligible->count();
 
         if ($totalCount === 0) {
@@ -263,6 +288,7 @@ class BagCatalogSyncService
                 'created' => 0,
                 'updated' => 0,
                 'unchanged' => 0,
+                'skipped' => 0,
                 'message' => 'No hay productos de fábrica para enviar a JSBolsas Pro.',
             ];
         }
@@ -270,6 +296,7 @@ class BagCatalogSyncService
         $totalCreated = 0;
         $totalUpdated = 0;
         $totalUnchanged = 0;
+        $totalSkipped = 0;
 
         try {
             foreach ($eligible->chunk(150) as $chunk) {
@@ -298,9 +325,10 @@ class BagCatalogSyncService
                 $totalCreated += (int) ($data['created'] ?? 0);
                 $totalUpdated += (int) ($data['updated'] ?? 0);
                 $totalUnchanged += (int) ($data['unchanged'] ?? 0);
+                $totalSkipped += (int) ($data['skipped'] ?? 0);
             }
 
-            Log::info("[BagCatalogSyncService] Push completado: {$totalCount} evaluados (creados={$totalCreated}, actualizados={$totalUpdated}, sin_cambios={$totalUnchanged}).");
+            Log::info("[BagCatalogSyncService] Push completado: {$totalCount} evaluados (creados={$totalCreated}, actualizados={$totalUpdated}, sin_cambios={$totalUnchanged}, omitidos={$totalSkipped}).");
 
             return [
                 'success' => true,
@@ -308,6 +336,7 @@ class BagCatalogSyncService
                 'created' => $totalCreated,
                 'updated' => $totalUpdated,
                 'unchanged' => $totalUnchanged,
+                'skipped' => $totalSkipped,
                 'message' => "Enviados {$totalCount} productos a JSBolsas Pro (creados: {$totalCreated}, actualizados: {$totalUpdated}).",
             ];
         } catch (\Throwable $e) {
@@ -329,8 +358,9 @@ class BagCatalogSyncService
             return ['success' => false, 'count' => 0, 'message' => 'Sincronización con JSBolsas Pro no configurada.'];
         }
 
-        $products = self::getFactoryProductsQuery()
+        $products = self::getFactoryProductsQuery(true)
             ->with(['category', 'tags'])
+            ->orderByRaw('CASE WHEN deleted_at IS NOT NULL THEN 0 ELSE 1 END ASC')
             ->orderBy('id')
             ->get();
 

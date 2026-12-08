@@ -1,3 +1,11 @@
+## [1.10.504] - 2026-12-08
+
+### Fixed (Sincronización de Productos Eliminados hacia JSBolsas Pro)
+- **`BagCatalogSyncService::getFactoryProductsQuery(bool $includeTrashed = false)` y `pushAll()`**:
+  - Ahora `pushAll()` (y el botón **"Sincronizar JSBolsas"**) incluyen también los productos de fábrica eliminados (`SoftDeletes` / `withTrashed()`), enviando `is_active: false` y `deleted: true` en el payload para desactivarlos automáticamente en JSBolsas Pro y ocultarlos del Generador de Etiquetas, Estación de Operarios, Báscula y App Móvil.
+  - Se protege contra colisiones si existe otro producto activo con el mismo SKU normalizado (omitir la baja del duplicado eliminado) y se ordenan las bajas antes que las altas.
+  - Se agregó cobertura en `tests/Feature/BagCatalogSoftDeleteSyncTest.php`.
+
 ## [1.10.503] - 2026-12-08
 
 ### Added (Política Centralizada de Facturas Vencidas para Pedidos Web)
