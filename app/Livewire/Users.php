@@ -70,6 +70,7 @@ class Users extends Component
         'user.is_shared_terminal' => 'nullable|boolean',
         'user.notify_web_orders' => 'nullable|boolean',
         'user.notify_web_payments' => 'nullable|boolean',
+        'user.can_place_web_orders' => 'nullable|boolean',
     ];
 
     protected $messages = [
@@ -95,6 +96,7 @@ class Users extends Component
         $this->user->status = 'Active';
         $this->user->profile = 0;
         $this->user->commission_percentage = 0;
+        $this->user->can_place_web_orders = true;
         $this->resetCommissionFields();
         $this->editing = false;
 
@@ -152,6 +154,7 @@ class Users extends Component
         $this->user->status = 'Active'; // Default to Active
         $this->user->profile = 0;
         $this->user->commission_percentage = 0;
+        $this->user->can_place_web_orders = true;
         $this->resetCommissionFields();
         $this->editing = true;
         // Review: Reset passwords
@@ -327,6 +330,7 @@ class Users extends Component
             $this->user->is_shared_terminal = $this->user->is_shared_terminal ? 1 : 0;
             $this->user->notify_web_orders = $this->user->notify_web_orders ? 1 : 0;
             $this->user->notify_web_payments = $this->user->notify_web_payments ? 1 : 0;
+            $this->user->can_place_web_orders = ($this->user->can_place_web_orders === null || $this->user->can_place_web_orders) ? 1 : 0;
             
             \Illuminate\Support\Facades\Log::info('Store: Saving User...');
             $this->user->save();

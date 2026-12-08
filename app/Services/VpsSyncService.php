@@ -67,7 +67,9 @@ class VpsSyncService
             ->toArray();
 
         try {
-            $overdueBlockDays = max(0, (int) (\App\Models\Configuration::first()?->portal_overdue_block_days ?? 0));
+            $cfg = \App\Models\Configuration::first();
+            $overdueBlockDays = max(0, (int) ($cfg?->portal_overdue_block_days ?? 0));
+            $portalOrdersEnabled = (bool) ($cfg?->portal_orders_enabled ?? true);
 
             $response = Http::withHeaders([
                 'X-Sync-Token' => $this->token,
@@ -76,6 +78,7 @@ class VpsSyncService
                 'full' => true,
                 'check_stock_reservation' => $ctx['check_stock_reservation'],
                 'portal_overdue_block_days' => $overdueBlockDays,
+                'portal_orders_enabled' => $portalOrdersEnabled,
                 'products' => $products,
             ]);
 
@@ -211,6 +214,9 @@ class VpsSyncService
             'city' => $c->city,
             'seller_id' => $c->seller_id,
             'can_upload_payments' => (bool) ($c->can_upload_payments ?? false),
+            'can_place_web_orders' => (bool) ($c->can_place_web_orders ?? true),
+            'portal_overdue_block_days' => $c->portal_overdue_block_days !== null ? max(0, (int) $c->portal_overdue_block_days) : null,
+            'allow_overdue_web_orders' => (bool) ($c->allow_overdue_web_orders ?? false),
             'allowed_bank_ids' => is_array($c->allowed_bank_ids)
                 ? array_values(array_unique(array_filter(array_map('intval', $c->allowed_bank_ids), fn ($id) => $id > 0)))
                 : [],
@@ -337,6 +343,7 @@ class VpsSyncService
                         'password' => $u->password,
                         'profile' => $u->profile,
                         'is_active' => $isActive,
+                        'can_place_web_orders' => (bool) ($u->can_place_web_orders ?? true),
                         'can_view_all_customers' => $canViewAll,
                         'shared_seller_ids' => $sharedIds,
                         'allowed_bank_ids' => $u->banks->pluck('id')->map(fn ($id) => (int) $id)->values()->all(),

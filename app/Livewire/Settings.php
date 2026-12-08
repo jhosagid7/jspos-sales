@@ -62,6 +62,7 @@ class Settings extends Component
     public $multiBranchWarehouseMode = false;
     public $requireCashRegisterOpen = false;
     public $portalOverdueBlockDays = 0;
+    public $portalOrdersEnabled = true;
     public $sopladosWarehouseId, $bolsasWarehouseId, $productionMaterialsWarehouseId;
     public $showSyncBagsButton = false;
     public $warehouses = [];
@@ -140,6 +141,7 @@ class Settings extends Component
             $this->multiBranchWarehouseMode = (bool) ($config->multi_branch_warehouse_mode ?? false);
             $this->requireCashRegisterOpen = (bool) ($config->require_cash_register_open ?? false);
             $this->portalOverdueBlockDays = max(0, (int) ($config->portal_overdue_block_days ?? 0));
+            $this->portalOrdersEnabled = (bool) ($config->portal_orders_enabled ?? true);
             $this->sopladosWarehouseId = $config->soplados_warehouse_id;
             $this->bolsasWarehouseId = $config->bolsas_warehouse_id;
             $this->productionMaterialsWarehouseId = $config->production_materials_warehouse_id;
@@ -434,6 +436,7 @@ class Settings extends Component
                 'enable_shared_cash_register' => $this->enableSharedCashRegister ? 1 : 0,
                 'require_cash_register_open' => $this->requireCashRegisterOpen ? 1 : 0,
                 'portal_overdue_block_days' => max(0, intval($this->portalOverdueBlockDays)),
+                'portal_orders_enabled' => $this->portalOrdersEnabled ? 1 : 0,
                 'catalogue_show_prices' => $this->catalogueShowPrices ? 1 : 0,
                 'catalogue_show_base_prices' => $this->catalogueShowBasePrices ? 1 : 0,
                 'sequential_cut_off_date' => $this->sequentialCutOffDate ? \Carbon\Carbon::parse($this->sequentialCutOffDate)->format('Y-m-d H:i:s') : null,

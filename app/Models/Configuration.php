@@ -66,6 +66,7 @@ class Configuration extends Model
         'global_allow_credit',
         'global_credit_days',
         'portal_overdue_block_days',
+        'portal_orders_enabled',
         'global_credit_limit',
         'global_usd_payment_discount',
         'global_usd_payment_discount_tag',
@@ -188,6 +189,7 @@ class Configuration extends Model
         'show_sync_bags_button' => 'boolean',
         'multi_branch_warehouse_mode' => 'boolean',
         'portal_overdue_block_days' => 'integer',
+        'portal_orders_enabled' => 'boolean',
     ];
 
     public function defaultWarehouse()

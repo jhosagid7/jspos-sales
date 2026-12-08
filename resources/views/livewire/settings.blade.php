@@ -537,10 +537,26 @@
                                     </div>
 
                                     <div class="col-sm-12 col-md-6 mt-3">
-                                        <label class="form-label">DÍAS VENCIDOS PARA BLOQUEAR PEDIDOS WEB (PORTAL)</label>
+                                        <label class="form-label">PERMITIR TOMA DE PEDIDOS EN PORTAL WEB (GLOBAL)</label>
+                                        <div class="form-check form-switch pl-0">
+                                            <div class="custom-control custom-switch">
+                                                <input type="checkbox" class="custom-control-input" id="portalOrdersEnabled" wire:model="portalOrdersEnabled">
+                                                <label class="custom-control-label" for="portalOrdersEnabled">
+                                                    {{ $portalOrdersEnabled ? 'Habilitado (Clientes y Vendedores pueden emitir pedidos)' : 'PAUSADO (Nadie puede emitir pedidos en el Portal Web)' }}
+                                                </label>
+                                            </div>
+                                        </div>
+                                        <small class="text-muted">
+                                            Apágalo temporalmente durante <strong>inventario o actualización de precios</strong>. Los clientes aún podrán ver facturas y subir pagos.
+                                        </small>
+                                        @error('portalOrdersEnabled') <span class="text-danger">{{ $message }}</span> @enderror
+                                    </div>
+
+                                    <div class="col-sm-12 col-md-6 mt-3">
+                                        <label class="form-label">DÍAS VENCIDOS PARA BLOQUEAR PEDIDOS WEB (PORTAL - GLOBAL)</label>
                                         <input wire:model="portalOverdueBlockDays" class="form-control" type="number" min="0" max="365" step="1" placeholder="0">
                                         <small class="text-muted">
-                                            <strong>0 = Solo aviso amable (no bloquea).</strong> Si pones ej. <strong>15</strong>, bloquea pedidos web a clientes con facturas vencidas &ge; 15 días sin pago en revisión.
+                                            <strong>0 = Solo aviso amable (no bloquea).</strong> Si pones ej. <strong>15</strong>, bloquea pedidos web a clientes con facturas vencidas &ge; 15 días sin pago en revisión (salvo configuración personalizada o acuerdo en la ficha del cliente).
                                         </small>
                                         @error('portalOverdueBlockDays') <span class="text-danger">{{ $message }}</span> @enderror
                                     </div>

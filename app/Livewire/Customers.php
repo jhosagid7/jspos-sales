@@ -65,6 +65,9 @@ class Customers extends Component
         'customer.wallet_balance' => 'nullable|numeric|min:0',
         'customer.dispatch_route_id' => 'nullable|integer',
         'customer.can_upload_payments' => 'nullable|boolean',
+        'customer.can_place_web_orders' => 'nullable|boolean',
+        'customer.portal_overdue_block_days' => 'nullable|integer|min:0|max:365',
+        'customer.allow_overdue_web_orders' => 'nullable|boolean',
         'password' => 'nullable|min:6|max:20',
     ];
 
@@ -95,6 +98,9 @@ class Customers extends Component
         $this->customer->wa_dispatch_mode = 'auto';
         $this->customer->email_dispatch_mode = 'auto';
         $this->customer->can_upload_payments = false;
+        $this->customer->can_place_web_orders = true;
+        $this->customer->portal_overdue_block_days = null;
+        $this->customer->allow_overdue_web_orders = false;
         $this->commission_percent = 0;
         $this->freight_percent = 0;
         $this->exchange_diff_percent = 0;
@@ -174,6 +180,9 @@ class Customers extends Component
         $this->customer->wa_dispatch_mode = 'auto';
         $this->customer->email_dispatch_mode = 'auto';
         $this->customer->can_upload_payments = false;
+        $this->customer->can_place_web_orders = true;
+        $this->customer->portal_overdue_block_days = null;
+        $this->customer->allow_overdue_web_orders = false;
         $this->tab = 1; // Reset to first tab
         $this->resetCommissionFields();
         $this->password = null;
@@ -322,6 +331,17 @@ class Customers extends Component
         }
         if (!isset($this->customer->can_upload_payments)) {
             $this->customer->can_upload_payments = false;
+        }
+        if (!isset($this->customer->can_place_web_orders)) {
+            $this->customer->can_place_web_orders = true;
+        }
+        if (!isset($this->customer->allow_overdue_web_orders)) {
+            $this->customer->allow_overdue_web_orders = false;
+        }
+        if ($this->customer->portal_overdue_block_days === '' || $this->customer->portal_overdue_block_days === null) {
+            $this->customer->portal_overdue_block_days = null;
+        } else {
+            $this->customer->portal_overdue_block_days = max(0, min(365, (int) $this->customer->portal_overdue_block_days));
         }
 
         $cleanBankIds = is_array($this->selectedAllowedBanks)

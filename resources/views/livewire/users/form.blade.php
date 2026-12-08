@@ -245,6 +245,21 @@
                                     </small>
                                 </div>
 
+                                {{-- Permiso de Toma de Pedidos en Portal Web (Vendedor) --}}
+                                <div class="col-sm-12 mt-3 p-3 bg-light rounded border">
+                                    <div class="form-check form-switch pl-0">
+                                        <div class="custom-control custom-switch">
+                                            <input type="checkbox" class="custom-control-input" id="canPlaceWebOrdersUserSwitch" wire:model="user.can_place_web_orders">
+                                            <label class="custom-control-label font-weight-bold text-dark" for="canPlaceWebOrdersUserSwitch" style="cursor: pointer;">
+                                                <i class="fa fa-shopping-cart text-primary mr-1"></i> Permitir Tomar Pedidos en Portal Web (Vendedor)
+                                            </label>
+                                        </div>
+                                    </div>
+                                    <small class="text-muted d-block mt-1">
+                                        Encendido por defecto. Si se apaga, este vendedor podrá consultar clientes y facturas en el Portal Web, pero <strong>no podrá emitir pedidos</strong> para ninguno de sus clientes.
+                                    </small>
+                                </div>
+
                                 {{-- Alertas Sonoras y Notificaciones del Portal Web / Pagos --}}
                                 <div class="col-sm-12 mt-3 p-3 bg-light rounded border">
                                     <div class="font-weight-bold text-dark mb-2">

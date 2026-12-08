@@ -183,6 +183,42 @@
                                 </div>
 
                                 <div class="col-sm-12 mt-3">
+                                    <div class="border rounded p-3 bg-light">
+                                        <div class="font-weight-bold text-dark mb-2">
+                                            <i class="fa fa-shopping-cart text-primary mr-1"></i> Control de Pedidos en Portal Web
+                                        </div>
+                                        <div class="row g-3">
+                                            <div class="col-md-6 d-flex align-items-center">
+                                                <div class="form-check form-switch">
+                                                    <input wire:model="customer.can_place_web_orders" class="form-check-input" type="checkbox" id="canPlaceWebOrdersSwitch">
+                                                    <label class="form-check-label" for="canPlaceWebOrdersSwitch">
+                                                        <strong>🛒 Permitir Tomar Pedidos en Portal Web</strong>
+                                                        <small class="d-block text-muted">Si se apaga, ni el cliente ni su vendedor podrán emitir pedidos para este cliente (aún podrá ver facturas y subir pagos).</small>
+                                                    </label>
+                                                </div>
+                                                @error('customer.can_place_web_orders') <br><span class="text-danger">{{ $message }}</span> @enderror
+                                            </div>
+                                            <div class="col-md-6">
+                                                <label class="form-label font-weight-bold mb-1">⏳ Días Vencidos para Bloquear Pedidos (Opcional)</label>
+                                                <input wire:model="customer.portal_overdue_block_days" class="form-control" type="number" min="0" max="365" step="1" placeholder="Vacío = hereda configuración general">
+                                                <small class="text-muted"><strong>Vacío</strong> = usa el valor global. <strong>0</strong> = nunca bloquear (solo aviso). Ej: <strong>25</strong> = bloquea a partir de 25 días vencidos.</small>
+                                                @error('customer.portal_overdue_block_days') <br><span class="text-danger">{{ $message }}</span> @enderror
+                                            </div>
+                                            <div class="col-md-12">
+                                                <div class="form-check form-switch">
+                                                    <input wire:model="customer.allow_overdue_web_orders" class="form-check-input" type="checkbox" id="allowOverdueWebOrdersSwitch">
+                                                    <label class="form-check-label" for="allowOverdueWebOrdersSwitch">
+                                                        <strong>🤝 Acuerdo Especial: Permitir Pedidos con Deuda Vencida</strong>
+                                                        <small class="d-block text-muted">Si se enciende, autoriza a este cliente a montar pedidos aunque supere los días vencidos configurados (seguirá viendo el aviso amable de sus facturas pendientes).</small>
+                                                    </label>
+                                                </div>
+                                                @error('customer.allow_overdue_web_orders') <br><span class="text-danger">{{ $message }}</span> @enderror
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="col-sm-12 mt-3">
                                     <label class="form-label font-weight-bold">🏦 Cuentas Permitidas en Portal Web (Opcional)</label>
                                     <div class="border rounded p-2 bg-light">
                                         <div class="row">

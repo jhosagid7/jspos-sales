@@ -1,3 +1,14 @@
+## [1.10.505] - 2026-12-08
+
+### Added (Control de Pedidos Web en 3 Niveles + Días Vencidos y Acuerdo Especial por Cliente)
+- **Migración `2026_12_08_160000_add_portal_order_controls_to_tables.php`**:
+  - `configurations.portal_orders_enabled` (`boolean`, defecto `true`): switch global en *Configuración → PERMITIR TOMA DE PEDIDOS EN PORTAL WEB (GLOBAL)* para pausar la toma de pedidos de todos (clientes y vendedores) durante inventario o actualización de precios.
+  - `users.can_place_web_orders` (`boolean`, defecto `true`): switch por vendedor en *Usuarios → Permitir Tomar Pedidos en Portal Web (Vendedor)*.
+  - `customers.can_place_web_orders` (`boolean`, defecto `true`): switch por cliente en *Clientes → Permitir Tomar Pedidos en Portal Web*.
+  - `customers.portal_overdue_block_days` (`nullable unsignedInteger`): días vencidos personalizados por cliente (vacío = hereda configuración global; `0` = nunca bloquear, solo aviso; `> 0` = umbral propio del cliente).
+  - `customers.allow_overdue_web_orders` (`boolean`, defecto `false`): switch *Acuerdo Especial: Permitir Pedidos con Deuda Vencida* para autorizar pedidos aunque supere los días vencidos (manteniendo el aviso amable).
+- **`VpsSyncService`**: Sincroniza todos los campos hacia `jspedidos` en `pushCatalog()`, `formatCustomerPayload()` y `pushSellers()`.
+
 ## [1.10.504] - 2026-12-08
 
 ### Fixed (Sincronización de Productos Eliminados hacia JSBolsas Pro)

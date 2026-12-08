@@ -49,6 +49,9 @@ class Customer extends Authenticatable
         'wa_dispatch_mode',
         'email_dispatch_mode',
         'can_upload_payments',
+        'can_place_web_orders',
+        'portal_overdue_block_days',
+        'allow_overdue_web_orders',
         'allowed_bank_ids',
     ];
 
@@ -73,6 +76,9 @@ class Customer extends Authenticatable
         'email_notify_sales' => 'boolean',
         'email_notify_payments' => 'boolean',
         'can_upload_payments' => 'boolean',
+        'can_place_web_orders' => 'boolean',
+        'portal_overdue_block_days' => 'integer',
+        'allow_overdue_web_orders' => 'boolean',
         'allowed_bank_ids' => 'array',
     ];
 
