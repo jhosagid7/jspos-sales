@@ -130,6 +130,14 @@ class Configuration extends Model
         'gemini_api_key',
         'ai_settings',
         'multicurrency_enabled',
+        'smtp_enabled',
+        'smtp_host',
+        'smtp_port',
+        'smtp_encryption',
+        'smtp_username',
+        'smtp_password',
+        'smtp_from_address',
+        'smtp_from_name',
     ];
 
     protected $casts = [
@@ -190,6 +198,8 @@ class Configuration extends Model
         'multi_branch_warehouse_mode' => 'boolean',
         'portal_overdue_block_days' => 'integer',
         'portal_orders_enabled' => 'boolean',
+        'smtp_enabled' => 'boolean',
+        'smtp_port' => 'integer',
     ];
 
     public function defaultWarehouse()

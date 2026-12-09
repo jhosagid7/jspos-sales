@@ -189,6 +189,18 @@
                             </a>
                         </li>
 
+                        {{-- Tab 18: Correo Electrónico (SMTP Propio por Empresa) --}}
+                        <li class="nav-item mb-2">
+                            <a class="nav-link {{ $tab == 18 ? 'active' : '' }} d-flex align-items-center gap-4 p-3"
+                               wire:click.prevent="$set('tab',18)" href="#">
+                                <i class="fa fa-envelope fa-2x text-primary"></i>
+                                <div>
+                                    <h6 class="mb-0 text-primary">Correo (SMTP)</h6>
+                                    <small class="{{ $tab == 18 ? 'text-white' : 'text-muted' }}">Servidor y Prueba</small>
+                                </div>
+                            </a>
+                        </li>
+
                         @role('Super Admin')
                         {{-- Tab 15: Configuración de Tickets --}}
                         <li class="nav-item mb-2">
@@ -2980,6 +2992,127 @@ Departamento de Control de Calidad y Manufactura
                                                     </div>
                                                 </div>
                                             @endforeach
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        {{-- TAB 18: CORREO ELECTRÓNICO (SMTP PROPIO POR EMPRESA) --}}
+                        <div class="tab-pane fade {{ $tab == 18 ? 'active show' : '' }}" id="smtp-settings" role="tabpanel">
+                            <div class="sidebar-body">
+                                <div class="d-flex align-items-center justify-content-between mb-3 border-bottom pb-2">
+                                    <div>
+                                        <h5 class="mb-0 text-primary"><i class="fa fa-envelope me-2"></i>Configuración de Correo (SMTP Propio)</h5>
+                                        <small class="text-muted">Usa tu propio correo (Gmail, Brevo, Outlook o dominio propio) para PINs de crédito y notificaciones sin compartir límites.</small>
+                                    </div>
+                                    <span class="badge {{ $smtpEnabled ? 'bg-success' : 'bg-secondary' }} px-3 py-2">
+                                        {{ $smtpEnabled ? 'SMTP Propio Activo' : 'Usando Correo del Servidor (.env)' }}
+                                    </span>
+                                </div>
+
+                                <div class="card shadow-sm border-0 mb-3">
+                                    <div class="card-header bg-light py-2 px-3 border-bottom d-flex flex-wrap align-items-center justify-content-between gap-2">
+                                        <div class="form-check form-switch mb-0">
+                                            <input class="form-check-input" type="checkbox" id="smtpEnabledSwitch" wire:model.live="smtpEnabled">
+                                            <label class="form-check-label fw-bold text-dark" for="smtpEnabledSwitch">
+                                                Activar correo SMTP propio de esta empresa
+                                            </label>
+                                        </div>
+                                        <div class="d-flex flex-wrap align-items-center gap-1">
+                                            <small class="text-muted me-1">Plantillas rápidas:</small>
+                                            <button type="button" wire:click.prevent="applySmtpPreset('gmail')" class="btn btn-outline-danger btn-xs py-1 px-2">Gmail</button>
+                                            <button type="button" wire:click.prevent="applySmtpPreset('brevo')" class="btn btn-outline-success btn-xs py-1 px-2">Brevo</button>
+                                            <button type="button" wire:click.prevent="applySmtpPreset('outlook')" class="btn btn-outline-primary btn-xs py-1 px-2">Outlook</button>
+                                            <button type="button" wire:click.prevent="applySmtpPreset('hostinger')" class="btn btn-outline-secondary btn-xs py-1 px-2">Hostinger</button>
+                                        </div>
+                                    </div>
+
+                                    <div class="card-body p-3">
+                                        <div class="row g-3">
+                                            <div class="col-md-5">
+                                                <label class="form-label fw-bold">Servidor SMTP (Host)</label>
+                                                <input type="text" class="form-control font-monospace" wire:model="smtpHost" placeholder="smtp.gmail.com">
+                                                @error('smtpHost') <span class="text-danger small">{{ $message }}</span> @enderror
+                                            </div>
+                                            <div class="col-md-3">
+                                                <label class="form-label fw-bold">Puerto</label>
+                                                <input type="number" class="form-control font-monospace" wire:model="smtpPort" placeholder="587">
+                                                @error('smtpPort') <span class="text-danger small">{{ $message }}</span> @enderror
+                                            </div>
+                                            <div class="col-md-4">
+                                                <label class="form-label fw-bold">Encriptación</label>
+                                                <select class="form-select form-control" wire:model="smtpEncryption">
+                                                    <option value="tls">TLS (Recomendado - Puerto 587)</option>
+                                                    <option value="ssl">SSL (Puerto 465)</option>
+                                                    <option value="none">Sin encriptación</option>
+                                                </select>
+                                            </div>
+
+                                            <div class="col-md-6">
+                                                <label class="form-label fw-bold">Correo / Usuario SMTP</label>
+                                                <input type="text" class="form-control" wire:model="smtpUsername" placeholder="tuempresa@gmail.com" autocomplete="off">
+                                                @error('smtpUsername') <span class="text-danger small">{{ $message }}</span> @enderror
+                                            </div>
+                                            <div class="col-md-6">
+                                                <label class="form-label fw-bold">
+                                                    Contraseña de Aplicación SMTP
+                                                    @if($smtpHasPassword)
+                                                        <span class="badge bg-success ms-1">Guardada (Cifrada)</span>
+                                                    @endif
+                                                </label>
+                                                <input type="password"
+                                                       class="form-control font-monospace"
+                                                       wire:model="smtpPassword"
+                                                       placeholder="{{ $smtpHasPassword ? '•••••••• (dejar vacío para mantener la actual)' : 'xxxx xxxx xxxx xxxx' }}"
+                                                       autocomplete="new-password">
+                                                @error('smtpPassword') <span class="text-danger small">{{ $message }}</span> @enderror
+                                                <small class="text-muted">En Gmail usa una <strong>Contraseña de aplicación</strong> (16 caracteres) desde Seguridad de tu cuenta Google.</small>
+                                            </div>
+
+                                            <div class="col-md-6">
+                                                <label class="form-label fw-bold">Correo Remitente (From Address)</label>
+                                                <input type="email" class="form-control" wire:model="smtpFromAddress" placeholder="Opcional: igual al usuario SMTP">
+                                                @error('smtpFromAddress') <span class="text-danger small">{{ $message }}</span> @enderror
+                                            </div>
+                                            <div class="col-md-6">
+                                                <label class="form-label fw-bold">Nombre Remitente (From Name)</label>
+                                                <input type="text" class="form-control" wire:model="smtpFromName" placeholder="Opcional: nombre de tu empresa">
+                                            </div>
+                                        </div>
+
+                                        <div class="mt-4 pt-3 border-top">
+                                            <label class="form-label fw-bold"><i class="fa fa-paper-plane text-primary me-1"></i>Probar Envío de Correo</label>
+                                            <div class="row g-2 align-items-center">
+                                                <div class="col-md-6">
+                                                    <input type="email" class="form-control" wire:model="smtpTestRecipient" placeholder="correo-destino@ejemplo.com">
+                                                </div>
+                                                <div class="col-md-6 d-flex flex-wrap gap-2 justify-content-md-end">
+                                                    <button type="button"
+                                                            wire:click.prevent="testSmtpConnection"
+                                                            wire:loading.attr="disabled"
+                                                            class="btn btn-outline-primary px-3 py-2 shadow-sm">
+                                                        <span wire:loading wire:target="testSmtpConnection" class="spinner-border spinner-border-sm me-1"></span>
+                                                        <i wire:loading.remove wire:target="testSmtpConnection" class="fa fa-paper-plane me-1"></i>
+                                                        Probar Correo
+                                                    </button>
+                                                    <button type="button"
+                                                            wire:click.prevent="saveSmtpSettings"
+                                                            wire:loading.attr="disabled"
+                                                            class="btn btn-primary px-4 py-2 shadow-sm">
+                                                        <span wire:loading wire:target="saveSmtpSettings" class="spinner-border spinner-border-sm me-1"></span>
+                                                        <i wire:loading.remove wire:target="saveSmtpSettings" class="fa fa-save me-1"></i>
+                                                        Guardar Configuración SMTP
+                                                    </button>
+                                                </div>
+                                            </div>
+
+                                            @if($smtpTestStatus)
+                                                <div class="mt-3 alert {{ ($smtpTestStatus['success'] ?? false) ? 'alert-success' : 'alert-danger' }} py-2 px-3 mb-0">
+                                                    <i class="fa {{ ($smtpTestStatus['success'] ?? false) ? 'fa-check-circle' : 'fa-exclamation-triangle' }} me-2"></i>
+                                                    <strong>{{ $smtpTestStatus['message'] ?? '' }}</strong>
+                                                </div>
+                                            @endif
                                         </div>
                                     </div>
                                 </div>

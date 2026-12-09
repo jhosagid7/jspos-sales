@@ -77,6 +77,19 @@ class Settings extends Component
     public $aiConnectionStatus = null;
     public $availableAiModels = [];
 
+    // Custom SMTP Settings (Per-Company)
+    public $smtpEnabled = false;
+    public $smtpHost = 'smtp.gmail.com';
+    public $smtpPort = 587;
+    public $smtpEncryption = 'tls';
+    public $smtpUsername = '';
+    public $smtpPassword = '';
+    public $smtpHasPassword = false;
+    public $smtpFromAddress = '';
+    public $smtpFromName = '';
+    public $smtpTestRecipient = '';
+    public $smtpTestStatus = null;
+
     // Global Rates
     public $bcvRate;
     public $binanceRate;
@@ -142,6 +155,20 @@ class Settings extends Component
             $this->requireCashRegisterOpen = (bool) ($config->require_cash_register_open ?? false);
             $this->portalOverdueBlockDays = max(0, (int) ($config->portal_overdue_block_days ?? 0));
             $this->portalOrdersEnabled = (bool) ($config->portal_orders_enabled ?? true);
+
+            // Load Per-Company SMTP settings (password is never sent back in plaintext)
+            $this->smtpEnabled = (bool) ($config->smtp_enabled ?? false);
+            $this->smtpHost = $config->smtp_host ?: 'smtp.gmail.com';
+            $this->smtpPort = (int) ($config->smtp_port ?: 587);
+            $this->smtpEncryption = $config->smtp_encryption !== null ? (string) $config->smtp_encryption : 'tls';
+            $this->smtpUsername = (string) ($config->smtp_username ?? '');
+            $this->smtpPassword = '';
+            $this->smtpHasPassword = !empty($config->smtp_password);
+            $this->smtpFromAddress = (string) ($config->smtp_from_address ?? '');
+            $this->smtpFromName = (string) ($config->smtp_from_name ?? '');
+            if (empty($this->smtpTestRecipient)) {
+                $this->smtpTestRecipient = auth()->user()?->email ?? $this->smtpUsername;
+            }
             $this->sopladosWarehouseId = $config->soplados_warehouse_id;
             $this->bolsasWarehouseId = $config->bolsas_warehouse_id;
             $this->productionMaterialsWarehouseId = $config->production_materials_warehouse_id;
@@ -1105,6 +1132,149 @@ class Settings extends Component
                 ],
             ]);
             $this->dispatch('noty', msg: 'Configuración de Inteligencia Artificial guardada correctamente.');
+        }
+    }
+
+    public function applySmtpPreset(string $preset): void
+    {
+        $presets = [
+            'gmail' => ['host' => 'smtp.gmail.com', 'port' => 587, 'encryption' => 'tls'],
+            'brevo' => ['host' => 'smtp-relay.brevo.com', 'port' => 587, 'encryption' => 'tls'],
+            'outlook' => ['host' => 'smtp.office365.com', 'port' => 587, 'encryption' => 'tls'],
+            'hostinger' => ['host' => 'smtp.hostinger.com', 'port' => 465, 'encryption' => 'ssl'],
+        ];
+
+        if (isset($presets[$preset])) {
+            $this->smtpHost = $presets[$preset]['host'];
+            $this->smtpPort = $presets[$preset]['port'];
+            $this->smtpEncryption = $presets[$preset]['encryption'];
+            $this->smtpEnabled = true;
+            $this->smtpTestStatus = null;
+        }
+    }
+
+    public function saveSmtpSettings(): void
+    {
+        $this->smtpTestStatus = null;
+
+        if ($this->smtpEnabled) {
+            $this->validate([
+                'smtpHost' => 'required|string|max:191',
+                'smtpPort' => 'required|integer|min:1|max:65535',
+                'smtpEncryption' => 'nullable|in:tls,ssl,none,',
+                'smtpUsername' => 'required|string|max:191',
+                'smtpFromAddress' => 'nullable|email|max:191',
+                'smtpFromName' => 'nullable|string|max:191',
+            ], [
+                'smtpHost.required' => 'Ingresa el servidor SMTP (ej. smtp.gmail.com).',
+                'smtpPort.required' => 'Ingresa el puerto SMTP (ej. 587).',
+                'smtpUsername.required' => 'Ingresa el correo o usuario SMTP.',
+                'smtpFromAddress.email' => 'El correo remitente no es válido.',
+            ]);
+        }
+
+        $config = Configuration::find($this->setting_id) ?? Configuration::first();
+        if (!$config) {
+            $this->dispatch('noty', msg: 'No se encontró la configuración de empresa.', type: 'error');
+            return;
+        }
+
+        if ($this->smtpEnabled && trim((string) $this->smtpPassword) === '' && empty($config->smtp_password)) {
+            $this->addError('smtpPassword', 'Ingresa la contraseña de aplicación SMTP.');
+            return;
+        }
+
+        $payload = [
+            'smtp_enabled' => (bool) $this->smtpEnabled,
+            'smtp_host' => trim((string) $this->smtpHost) ?: null,
+            'smtp_port' => (int) ($this->smtpPort ?: 587),
+            'smtp_encryption' => trim((string) $this->smtpEncryption) ?: null,
+            'smtp_username' => trim((string) $this->smtpUsername) ?: null,
+            'smtp_from_address' => trim((string) $this->smtpFromAddress) ?: trim((string) $this->smtpUsername) ?: null,
+            'smtp_from_name' => trim((string) $this->smtpFromName) ?: null,
+        ];
+
+        if (trim((string) $this->smtpPassword) !== '') {
+            $payload['smtp_password'] = \App\Services\SmtpConfigService::encryptPassword($this->smtpPassword);
+        }
+
+        $config->update($payload);
+        $this->smtpPassword = '';
+        $this->smtpHasPassword = !empty($config->fresh()->smtp_password);
+
+        \App\Services\ConfigurationService::clearCache();
+        \App\Services\SmtpConfigService::applyFromConfiguration($config->fresh(), true);
+
+        $this->dispatch('noty', msg: $this->smtpEnabled
+            ? 'Configuración SMTP guardada y activada correctamente.'
+            : 'SMTP personalizado desactivado (el sistema usará el correo por defecto del servidor).', type: 'success');
+    }
+
+    public function testSmtpConnection(): void
+    {
+        $this->smtpTestStatus = null;
+
+        $recipient = trim((string) $this->smtpTestRecipient);
+        if ($recipient === '' || !filter_var($recipient, FILTER_VALIDATE_EMAIL)) {
+            $this->smtpTestStatus = [
+                'success' => false,
+                'message' => 'Ingresa un correo de destino válido para enviar la prueba.',
+            ];
+            return;
+        }
+
+        $config = Configuration::find($this->setting_id) ?? Configuration::first();
+        $host = trim((string) $this->smtpHost);
+        $username = trim((string) $this->smtpUsername);
+        $plainPassword = trim((string) $this->smtpPassword) !== ''
+            ? trim((string) $this->smtpPassword)
+            : \App\Services\SmtpConfigService::decryptPassword($config?->smtp_password);
+
+        if ($this->smtpEnabled) {
+            if ($host === '' || $username === '' || empty($plainPassword)) {
+                $this->smtpTestStatus = [
+                    'success' => false,
+                    'message' => 'Completa Servidor SMTP, Usuario y Contraseña antes de probar.',
+                ];
+                return;
+            }
+
+            \App\Services\SmtpConfigService::applyRuntimeConfig([
+                'host' => $host,
+                'port' => (int) ($this->smtpPort ?: 587),
+                'encryption' => $this->smtpEncryption,
+                'username' => $username,
+                'password' => $plainPassword,
+                'from_address' => trim((string) $this->smtpFromAddress) ?: $username,
+                'from_name' => trim((string) $this->smtpFromName) ?: ($this->businessName ?: config('app.name', 'JSPOS')),
+            ], true);
+        } else {
+            try {
+                \Illuminate\Support\Facades\Mail::purge('smtp');
+            } catch (\Throwable $e) {}
+        }
+
+        try {
+            $company = $this->businessName ?: 'JSPOS';
+            $now = now()->format('d/m/Y H:i:s');
+            $body = "✅ Correo de prueba enviado con éxito desde {$company} ({$now}).\n\n"
+                  . "Tu configuración SMTP funciona correctamente para PINs de autorización, cargos/descargos y reportes.";
+
+            \Illuminate\Support\Facades\Mail::raw($body, function ($msg) use ($recipient, $company) {
+                $msg->to($recipient)->subject("✅ Prueba de Correo SMTP - {$company}");
+            });
+
+            $this->smtpTestStatus = [
+                'success' => true,
+                'message' => "Correo de prueba enviado con éxito a {$recipient}. Revisa tu bandeja de entrada.",
+            ];
+        } catch (\Throwable $e) {
+            $cleanError = \Illuminate\Support\Str::limit(preg_replace('/\s+/', ' ', $e->getMessage()), 220);
+            \Log::error("SMTP Test Error ({$recipient}): " . $e->getMessage());
+            $this->smtpTestStatus = [
+                'success' => false,
+                'message' => "Error SMTP: {$cleanError}",
+            ];
         }
     }
 }

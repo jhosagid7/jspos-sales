@@ -154,6 +154,9 @@ class AppServiceProvider extends ServiceProvider
                     'mail.from.name' => $appName,
                     'app.name' => $appName
                 ]);
+
+                // Apply per-company SMTP settings from DB if enabled (overrides .env seamlessly)
+                \App\Services\SmtpConfigService::applyFromConfiguration($config, false);
             }
         } catch (\Throwable $th) {
             // Fails silently

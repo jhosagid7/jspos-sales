@@ -1,3 +1,13 @@
+## [1.10.511] - 2026-12-09
+
+### Added (Panel de Configuración SMTP Propio por Empresa + Botón Probar Correo)
+- **Migración `2026_12_09_120000_add_smtp_settings_to_configurations_table.php`**:
+  - Agrega columnas `smtp_enabled`, `smtp_host`, `smtp_port`, `smtp_encryption`, `smtp_username`, `smtp_password` (cifrada con `Crypt::encryptString`), `smtp_from_address` y `smtp_from_name` a `configurations`.
+- **`App\Services\SmtpConfigService` + `AppServiceProvider`**:
+  - Aplica automáticamente el servidor SMTP propio de cada empresa al arrancar el sistema (sin tocar `.env` ni ejecutar comandos en consola) y mantiene el `.env` como respaldo cuando el switch está apagado.
+- **Pestaña *Configuración → Correo (SMTP)*** (`Settings.php` + `settings.blade.php`):
+  - Plantillas en 1 clic (`Gmail`, `Brevo`, `Outlook`, `Hostinger`), almacenamiento cifrado de contraseña y botón **`Probar Correo`** en vivo para validar entrega al instante.
+
 ## [1.10.510] - 2026-12-09
 
 ### Fixed (Diagnóstico Real en Autorizaciones de Crédito POS)
