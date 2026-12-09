@@ -1,3 +1,9 @@
+## [1.10.515] - 2026-12-09
+
+### Fixed (Autocompletado Accidental de Contraseña en Clientes)
+- **`customers/form.blade.php` + `Customers.php`**:
+  - Agregado `autocomplete="new-password"`, botón de ojito (`👁️`) para verificar lo escrito antes de guardar, y `trim()` automático para evitar que el navegador rellene silenciosamente la contraseña del operador al editar un cliente.
+
 ## [1.10.514] - 2026-12-09
 
 ### Fixed (Sincronización de SMTP Propio en Cola de Correos / Queue Worker)

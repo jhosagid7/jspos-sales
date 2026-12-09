@@ -153,7 +153,12 @@
                                 </div>
                                 <div class="col-sm-6 mt-3">
                                     <label class="form-label">Contraseña (Portal Web / App)</label>
-                                    <input wire:model="password" class="form-control" type="password" placeholder="Solo si tiene acceso al Portal">
+                                    <div class="input-group">
+                                        <input wire:model="password" id="customerPortalPasswordInput" class="form-control" type="password" autocomplete="new-password" placeholder="Solo si tiene acceso al Portal">
+                                        <button type="button" class="btn btn-outline-secondary" onclick="const i=document.getElementById('customerPortalPasswordInput'); if(i){i.type=i.type==='password'?'text':'password';}" title="Mostrar / ocultar contraseña">
+                                            <i class="fa fa-eye"></i>
+                                        </button>
+                                    </div>
                                     <small class="text-muted">Dejar vacío si no se desea cambiar. Mínimo 6 caracteres.</small>
                                     @error('password') <br><span class="text-danger">{{ $message }}</span> @enderror
                                 </div>

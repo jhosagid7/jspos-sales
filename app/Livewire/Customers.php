@@ -297,8 +297,8 @@ class Customers extends Component
             }
         }
 
-        if (!empty(trim($this->password))) {
-            $this->customer->password = $this->password;
+        if (!empty(trim((string) $this->password))) {
+            $this->customer->password = trim((string) $this->password);
         }
 
         $this->customer->customer_commission_1_threshold = $this->customerCommission1Threshold === '' ? null : $this->customerCommission1Threshold;
