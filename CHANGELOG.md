@@ -1,3 +1,10 @@
+## [1.10.509] - 2026-12-09
+
+### Improved (Panel Accionable de Solicitudes de Edición Web en Órdenes)
+- **`Sales.php` + `process-order.blade.php`**:
+  - El banner de *Solicitudes de Edición Web* ahora lista directamente cada cliente que solicitó modificar su pedido (Nombre del Cliente, Folio POS, Código Web y Total) con botones de acción inmediata: **`Desbloquear (Borrador)`** (1 clic) y **`Ver`** (filtra la orden en la tabla) sin necesidad de buscar línea por línea.
+  - Al desbloquear una orden, se elimina al instante del banner sin esperar al próximo ciclo de sincronización.
+
 ## [1.10.508] - 2026-12-09
 
 ### Fixed (Sincronización de Ediciones de Órdenes POS → Web)

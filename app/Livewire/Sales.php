@@ -2262,12 +2262,76 @@ class Sales extends Component
                     Log::warning("Could not sync revertToDraft to VPS: " . $syncEx->getMessage());
                 }
             }
+
+            // Immediately remove unlocked order from the banner list
+            if (!empty($this->webEditRequests)) {
+                $this->webEditRequests = array_values(array_filter($this->webEditRequests, function ($req) use ($order) {
+                    if (!empty($req['local_order_id']) && (int) $req['local_order_id'] === (int) $order->id) {
+                        return false;
+                    }
+                    if (!empty($req['pos_order_number']) && $req['pos_order_number'] === $order->order_number) {
+                        return false;
+                    }
+                    if (!empty($req['vps_order_number']) && str_contains((string) $order->notes, (string) $req['vps_order_number'])) {
+                        return false;
+                    }
+                    return true;
+                }));
+            }
             
         } catch (\Exception $e) {
             DB::rollBack();
             Log::error("Error reverting order to draft: " . $e->getMessage());
             $this->dispatch('noty', msg: 'ERROR AL REVERTIR ORDEN');
         }
+    }
+
+    public function filterByEditRequest(string $term)
+    {
+        $this->searchOrder = trim($term);
+        $this->resetPage();
+    }
+
+    protected function enrichWebEditRequests(array $requests): array
+    {
+        if (empty($requests)) {
+            return [];
+        }
+
+        $enriched = [];
+        foreach ($requests as $req) {
+            $posNumber = $req['pos_order_number'] ?? null;
+            $vpsNumber = $req['vps_order_number'] ?? null;
+
+            $localOrder = null;
+            if (!empty($posNumber)) {
+                $localOrder = Order::with('customer:id,name')
+                    ->where('order_number', $posNumber)
+                    ->whereNotIn('status', ['deleted', 'returned'])
+                    ->first();
+            }
+            if (!$localOrder && !empty($vpsNumber)) {
+                $localOrder = Order::with('customer:id,name')
+                    ->where('notes', 'like', '%' . $vpsNumber . '%')
+                    ->whereNotIn('status', ['deleted', 'returned'])
+                    ->latest('id')
+                    ->first();
+            }
+
+            $customerName = $localOrder?->customer?->name;
+            if (!$customerName && !empty($req['customer_id'])) {
+                $customerName = Customer::where('id', (int) $req['customer_id'])->value('name');
+            }
+
+            $req['local_order_id'] = $localOrder?->id;
+            $req['local_order_number'] = $localOrder?->order_number ?? $posNumber;
+            $req['customer_name'] = $customerName ?: 'Cliente #' . ($req['customer_id'] ?? '?');
+            $req['display_total'] = $localOrder ? (float) $localOrder->total : (float) ($req['total'] ?? 0);
+
+            $enriched[] = $req;
+        }
+
+        return $enriched;
     }
 
     public function updatedShowProcessOrderModal($value)
@@ -2322,7 +2386,7 @@ class Sales extends Component
         try {
             $syncService = app(\App\Services\VpsSyncService::class);
             $res = $syncService->pullPendingOrders();
-            $this->webEditRequests = $syncService->getEditRequestedOrders();
+            $this->webEditRequests = $this->enrichWebEditRequests($syncService->getEditRequestedOrders());
 
             $pendingEditCount = count($this->webEditRequests);
             if ($pendingEditCount > 0) {

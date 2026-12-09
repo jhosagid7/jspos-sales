@@ -14,13 +14,62 @@
                 </div>
                 <div class="modal-body">
                     @if(\App\Services\VpsSyncService::isEnabled() && !empty($webEditRequests))
-                        <div class="alert alert-warning py-2 px-3 mb-3 d-flex align-items-center justify-content-between shadow-sm" style="border-left: 5px solid #ff9800; background-color: #fff3cd;">
-                            <div>
-                                <i class="fas fa-exclamation-triangle text-warning mr-2"></i>
-                                <strong>⚠️ Solicitudes de Edición Web:</strong>
-                                <span>Hay {{ count($webEditRequests) }} cliente(s) que han solicitado modificar su pedido web. Usa el menú de opciones (tres puntos) y haz clic en <strong>"Desbloquear (Borrador)"</strong> para permitirle modificarlo.</span>
+                        <div class="alert alert-warning py-2 px-3 mb-3 shadow-sm" style="border-left: 5px solid #ff9800; background-color: #fff8e1; color: #3d2c00;">
+                            <div class="d-flex align-items-center justify-content-between mb-2">
+                                <div class="font-weight-bold" style="font-size: 0.92rem;">
+                                    <i class="fas fa-exclamation-triangle text-warning mr-1"></i>
+                                    Solicitudes de Edición Web
+                                    <span class="font-weight-normal text-muted ml-1" style="font-size: 0.82rem;">— Clientes esperando permiso para modificar su pedido</span>
+                                </div>
+                                <span class="badge badge-warning text-dark font-weight-bold px-2 py-1">{{ count($webEditRequests) }} Pendiente(s)</span>
                             </div>
-                            <span class="badge badge-warning text-dark font-weight-bold px-2 py-1">{{ count($webEditRequests) }} Pendiente(s)</span>
+                            <div class="d-flex flex-column" style="gap: 6px;">
+                                @foreach($webEditRequests as $req)
+                                    @php
+                                        $reqFolio = $req['local_order_number'] ?? $req['pos_order_number'] ?? null;
+                                        $reqVps = $req['vps_order_number'] ?? null;
+                                        $reqCustomer = $req['customer_name'] ?? ('Cliente #' . ($req['customer_id'] ?? '?'));
+                                        $reqTotal = (float) ($req['display_total'] ?? $req['total'] ?? 0);
+                                        $reqLocalId = $req['local_order_id'] ?? null;
+                                        $reqFilterTerm = $reqFolio ?: $reqCustomer;
+                                    @endphp
+                                    <div wire:key="web-edit-req-{{ $reqVps ?? $reqLocalId ?? $loop->index }}"
+                                         class="d-flex flex-wrap align-items-center justify-content-between bg-white rounded px-2 py-1 border"
+                                         style="border-color: #ffe082 !important; gap: 8px;">
+                                        <div class="d-flex flex-wrap align-items-center" style="gap: 8px; font-size: 0.84rem;">
+                                            <strong class="text-dark">{{ $reqCustomer }}</strong>
+                                            @if($reqFolio)
+                                                <span class="badge badge-light border text-dark">{{ $reqFolio }}</span>
+                                            @endif
+                                            @if($reqVps)
+                                                <span class="text-muted" style="font-size: 0.78rem;">({{ $reqVps }})</span>
+                                            @endif
+                                            @if($reqTotal > 0)
+                                                <span class="font-weight-bold text-success">${{ number_format($reqTotal, 2) }}</span>
+                                            @endif
+                                        </div>
+                                        <div class="d-flex align-items-center" style="gap: 6px;">
+                                            <button type="button"
+                                                    class="btn btn-outline-secondary btn-xs py-1 px-2"
+                                                    wire:click.prevent="filterByEditRequest({{ \Illuminate\Support\Js::from($reqFilterTerm) }})"
+                                                    title="Filtrar esta orden en la tabla"
+                                                    style="font-size: 0.75rem;">
+                                                <i class="fas fa-search"></i> Ver
+                                            </button>
+                                            @if($reqLocalId)
+                                                <button type="button"
+                                                        class="btn btn-success btn-xs py-1 px-2 font-weight-bold"
+                                                        wire:click.prevent="revertToDraft({{ $reqLocalId }})"
+                                                        wire:loading.attr="disabled"
+                                                        wire:target="revertToDraft({{ $reqLocalId }})"
+                                                        style="font-size: 0.75rem;">
+                                                    <i class="icofont icofont-undo mr-1"></i> Desbloquear (Borrador)
+                                                </button>
+                                            @endif
+                                        </div>
+                                    </div>
+                                @endforeach
+                            </div>
                         </div>
                     @endif
                     <div class="faq-form row g-2">
