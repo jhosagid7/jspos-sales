@@ -1,3 +1,11 @@
+## [1.10.508] - 2026-12-09
+
+### Fixed (Sincronización de Ediciones de Órdenes POS → Web)
+- **`VpsSyncService::extractVpsOrderNumberFromNotes()`**:
+  - Agregado el helper faltante que causaba que `syncOrderDetailsFromPos()` fallara silenciosamente al guardar una orden editada en POS.
+  - Ampliado el patrón para reconocer tanto pedidos de Clientes (`ORD-VPS-...`) como pedidos de Vendedores (`WEB-...`) en `syncOrderDetailsFromPos()`, `notifyOrderRevertedToDraft()` y `notifyOrderStatus()`.
+  - `syncOrderDetailsFromPos()` ahora también sincroniza el estatus (`draft` / `synced_to_pos`) cuando oficina guarda un borrador como orden pendiente.
+
 ## [1.10.507] - 2026-12-09
 
 ### Improved (Carga de Órdenes con Stock Insuficiente, Sincronía POS → Web y Alertas Sonoras)

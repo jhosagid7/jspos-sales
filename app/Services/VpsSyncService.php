@@ -692,6 +692,22 @@ class VpsSyncService
     }
 
     /**
+     * Extract the web portal order number (ORD-VPS-... or WEB-...) from POS order notes.
+     */
+    protected function extractVpsOrderNumberFromNotes(?string $notes): ?string
+    {
+        if (empty($notes)) {
+            return null;
+        }
+
+        if (preg_match('/((?:ORD-VPS|WEB)-[A-Z0-9\-]+)/', (string) $notes, $matches)) {
+            return $matches[1];
+        }
+
+        return null;
+    }
+
+    /**
      * Notify VPS that an order was reverted to draft by the office
      */
     public function notifyOrderRevertedToDraft(Order $order): array
@@ -700,11 +716,7 @@ class VpsSyncService
             return ['success' => false, 'message' => 'Sincronización con portal web no configurada (VPS_SYNC_URL / VPS_SYNC_TOKEN).'];
         }
 
-        // Extract ORD-VPS number from notes if present
-        $vpsOrderNumber = null;
-        if (preg_match('/(ORD-VPS-[A-Z0-9\-]+)/', (string)$order->notes, $matches)) {
-            $vpsOrderNumber = $matches[1];
-        }
+        $vpsOrderNumber = $this->extractVpsOrderNumberFromNotes($order->notes);
 
         try {
             $response = Http::withHeaders([
@@ -737,11 +749,10 @@ class VpsSyncService
             return ['success' => false, 'message' => 'Sincronización con portal web no configurada (VPS_SYNC_URL / VPS_SYNC_TOKEN).'];
         }
 
-        if (!preg_match('/(ORD-VPS-[A-Z0-9\-]+)/', (string) $order->notes, $matches)) {
+        $vpsOrderNumber = $this->extractVpsOrderNumberFromNotes($order->notes);
+        if (!$vpsOrderNumber) {
             return ['success' => true, 'skipped' => true];
         }
-
-        $vpsOrderNumber = $matches[1];
 
         try {
             $response = Http::withHeaders([
@@ -810,6 +821,7 @@ class VpsSyncService
             ])->connectTimeout(3)->timeout(8)->post("{$this->baseUrl}/api/sync/orders/update-details", [
                 'vps_order_number' => $vpsOrderNumber,
                 'pos_order_number' => $order->order_number,
+                'status' => $order->status === 'draft' ? 'draft' : 'synced_to_pos',
                 'total' => round((float) $order->total, 2),
                 'items_count' => count($detailsPayload),
                 'details' => $detailsPayload,
