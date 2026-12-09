@@ -1,3 +1,9 @@
+## [1.10.514] - 2026-12-09
+
+### Fixed (Sincronización de SMTP Propio en Cola de Correos / Queue Worker)
+- **`AppServiceProvider::boot()` (`Queue::before`)**:
+  - Antes de ejecutar cada trabajo en cola (`queue:work`), recarga la configuración SMTP vigente desde `configurations` y refresca el mailer (`Mail::purge('smtp')`), garantizando que los correos en cola (Cargos, Descargos, Reportes, Cierres y Devoluciones) usen de inmediato el nuevo correo SMTP sin necesidad de reiniciar la PC ni el worker.
+
 ## [1.10.513] - 2026-12-09
 
 ### Fixed (Contraste de Texto en Guía SMTP)

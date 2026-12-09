@@ -162,6 +162,20 @@ class AppServiceProvider extends ServiceProvider
             // Fails silently
         }
 
+        // Ensure long-running queue workers always pick up fresh per-company SMTP settings before sending queued emails
+        try {
+            \Illuminate\Support\Facades\Queue::before(function () {
+                try {
+                    $freshConfig = \App\Models\Configuration::first();
+                    \App\Services\SmtpConfigService::applyFromConfiguration($freshConfig, true);
+                } catch (\Throwable $e) {
+                    // Never block job execution
+                }
+            });
+        } catch (\Throwable $th) {
+            // Fails silently
+        }
+
         // Auto-enable new treasury module in local environment for testing
         if (app()->environment('local')) {
             $modules = config('tenant.modules', []);
