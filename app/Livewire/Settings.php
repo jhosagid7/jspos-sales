@@ -79,6 +79,7 @@ class Settings extends Component
 
     // Custom SMTP Settings (Per-Company)
     public $smtpEnabled = false;
+    public $smtpPreset = 'gmail';
     public $smtpHost = 'smtp.gmail.com';
     public $smtpPort = 587;
     public $smtpEncryption = 'tls';
@@ -159,6 +160,7 @@ class Settings extends Component
             // Load Per-Company SMTP settings (password is never sent back in plaintext)
             $this->smtpEnabled = (bool) ($config->smtp_enabled ?? false);
             $this->smtpHost = $config->smtp_host ?: 'smtp.gmail.com';
+            $this->smtpPreset = $this->detectSmtpPreset($this->smtpHost);
             $this->smtpPort = (int) ($config->smtp_port ?: 587);
             $this->smtpEncryption = $config->smtp_encryption !== null ? (string) $config->smtp_encryption : 'tls';
             $this->smtpUsername = (string) ($config->smtp_username ?? '');
@@ -1135,6 +1137,21 @@ class Settings extends Component
         }
     }
 
+    protected function detectSmtpPreset(?string $host): string
+    {
+        $h = strtolower(trim((string) $host));
+        if (str_contains($h, 'brevo') || str_contains($h, 'sendinblue')) {
+            return 'brevo';
+        }
+        if (str_contains($h, 'office365') || str_contains($h, 'outlook') || str_contains($h, 'hotmail')) {
+            return 'outlook';
+        }
+        if (str_contains($h, 'hostinger')) {
+            return 'hostinger';
+        }
+        return 'gmail';
+    }
+
     public function applySmtpPreset(string $preset): void
     {
         $presets = [
@@ -1145,6 +1162,7 @@ class Settings extends Component
         ];
 
         if (isset($presets[$preset])) {
+            $this->smtpPreset = $preset;
             $this->smtpHost = $presets[$preset]['host'];
             $this->smtpPort = $presets[$preset]['port'];
             $this->smtpEncryption = $presets[$preset]['encryption'];

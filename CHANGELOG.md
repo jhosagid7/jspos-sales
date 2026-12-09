@@ -1,3 +1,9 @@
+## [1.10.512] - 2026-12-09
+
+### Improved (Guía Interactiva Paso a Paso por Proveedor en Configuración SMTP)
+- **Pestaña *Configuración → Correo (SMTP)*** (`Settings.php` + `settings.blade.php`):
+  - Al seleccionar cualquiera de las plantillas rápidas (**Gmail**, **Brevo**, **Outlook** o **Hostinger**), el botón activo queda resaltado y se muestra automáticamente una **guía paso a paso con enlaces directos** explicando cómo obtener la contraseña de aplicación/clave SMTP y qué colocar en cada campo para que cualquier cliente pueda configurarlo sin asistencia.
+
 ## [1.10.511] - 2026-12-09
 
 ### Added (Panel de Configuración SMTP Propio por Empresa + Botón Probar Correo)
