@@ -1,6 +1,6 @@
 <li class="nav-item d-flex align-items-center"
     @if($notifyOrders || $notifyPayments || $canApprovePayments)
-        wire:poll.10s="checkAlerts"
+        wire:poll.10s.keep-alive="checkAlerts"
     @endif
 >
     @if($canApprovePayments)

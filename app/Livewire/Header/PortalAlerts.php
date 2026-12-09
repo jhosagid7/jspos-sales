@@ -26,20 +26,9 @@ class PortalAlerts extends Component
 
         $this->syncUserFlags($user);
 
-        $orderKey = "portal_alerts_last_order_{$user->id}";
-        $paymentKey = "portal_alerts_last_payment_{$user->id}";
-
-        if (!session()->has($orderKey)) {
-            $maxOrderId = (int) (Order::max('id') ?? 0);
-            session([$orderKey => $maxOrderId]);
-        }
-        $this->lastSeenOrderId = (int) session($orderKey, 0);
-
-        if (!session()->has($paymentKey)) {
-            $maxPaymentId = (int) (Payment::where('status', 'pending')->max('id') ?? 0);
-            session([$paymentKey => $maxPaymentId]);
-        }
-        $this->lastSeenPaymentId = (int) session($paymentKey, 0);
+        // Per-tab independent cursors so multiple open tabs never steal alerts from each other
+        $this->lastSeenOrderId = (int) (Order::max('id') ?? 0);
+        $this->lastSeenPaymentId = (int) (Payment::where('status', 'pending')->max('id') ?? 0);
 
         if ($this->notifyPayments || $this->canApprovePayments) {
             $this->pendingPaymentsCount = (int) Payment::where('status', 'pending')->count();
@@ -75,11 +64,8 @@ class PortalAlerts extends Component
             $this->pendingPaymentsCount = (int) Payment::where('status', 'pending')->count();
         }
 
-        $orderKey = "portal_alerts_last_order_{$user->id}";
-        $paymentKey = "portal_alerts_last_payment_{$user->id}";
-
         if ($this->notifyOrders) {
-            $lastOrder = max($this->lastSeenOrderId, (int) session($orderKey, 0));
+            $lastOrder = $this->lastSeenOrderId;
             $newOrders = Order::with('customer:id,name')
                 ->where('id', '>', $lastOrder)
                 ->orderBy('id', 'asc')
@@ -89,7 +75,6 @@ class PortalAlerts extends Component
             if ($newOrders->isNotEmpty()) {
                 $latest = $newOrders->last();
                 $this->lastSeenOrderId = (int) $latest->id;
-                session([$orderKey => $this->lastSeenOrderId]);
 
                 $count = $newOrders->count();
                 $orderRef = $latest->order_number ?: ('Orden #' . $latest->id);
@@ -112,7 +97,7 @@ class PortalAlerts extends Component
         }
 
         if ($this->notifyPayments) {
-            $lastPayment = max($this->lastSeenPaymentId, (int) session($paymentKey, 0));
+            $lastPayment = $this->lastSeenPaymentId;
             $newPayments = Payment::with(['sale:id,invoice_number,customer_id', 'sale.customer:id,name'])
                 ->where('status', 'pending')
                 ->where('id', '>', $lastPayment)
@@ -123,7 +108,6 @@ class PortalAlerts extends Component
             if ($newPayments->isNotEmpty()) {
                 $latest = $newPayments->last();
                 $this->lastSeenPaymentId = (int) $latest->id;
-                session([$paymentKey => $this->lastSeenPaymentId]);
 
                 $count = $newPayments->count();
                 $customerName = $latest->sale?->customer?->name ?? 'Cliente';

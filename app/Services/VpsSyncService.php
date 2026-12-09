@@ -769,6 +769,66 @@ class VpsSyncService
     }
 
     /**
+     * Push edited order line items and totals from local POS back to the VPS web portal
+     * so web and POS always match when office edits a web order.
+     */
+    public function syncOrderDetailsFromPos(Order $order): array
+    {
+        if (!$this->isConfigured()) {
+            return ['success' => false, 'message' => 'VPS Sync no configurado.'];
+        }
+
+        $vpsOrderNumber = $this->extractVpsOrderNumberFromNotes($order->notes);
+        if (!$vpsOrderNumber && empty($order->order_number)) {
+            return ['success' => false, 'message' => 'La orden no tiene identificador de sincronización.'];
+        }
+
+        // Only push if the order originated from the web portal
+        if (!$vpsOrderNumber) {
+            return ['success' => true, 'skipped' => true];
+        }
+
+        $order->loadMissing('details.product');
+        $detailsPayload = $order->details->map(function (OrderDetail $d) {
+            $qty = (float) $d->quantity;
+            $salePrice = (float) $d->sale_price;
+            return [
+                'product_id' => (int) $d->product_id,
+                'sku' => $d->product?->sku,
+                'product_name' => $d->product?->name,
+                'quantity' => $qty,
+                'regular_price' => (float) $d->regular_price,
+                'sale_price' => $salePrice,
+                'subtotal' => round($qty * $salePrice, 2),
+            ];
+        })->values()->all();
+
+        try {
+            $response = Http::withHeaders([
+                'X-Sync-Token' => $this->token,
+                'Accept' => 'application/json',
+            ])->connectTimeout(3)->timeout(8)->post("{$this->baseUrl}/api/sync/orders/update-details", [
+                'vps_order_number' => $vpsOrderNumber,
+                'pos_order_number' => $order->order_number,
+                'total' => round((float) $order->total, 2),
+                'items_count' => count($detailsPayload),
+                'details' => $detailsPayload,
+            ]);
+
+            if ($response->successful()) {
+                Log::info("VPS Sync: Renglones de orden {$vpsOrderNumber} sincronizados desde POS (" . count($detailsPayload) . " artículos).");
+                return ['success' => true, 'data' => $response->json()];
+            }
+
+            Log::warning("VPS Sync order details warning ({$vpsOrderNumber}): " . $response->body());
+            return ['success' => false, 'message' => $response->body()];
+        } catch (\Throwable $e) {
+            Log::warning("VPS Sync Exception syncOrderDetailsFromPos ({$vpsOrderNumber}): " . $e->getMessage());
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+    }
+
+    /**
      * Upload a single product image to the VPS portal
      */
     public function uploadProductImage(string $filePath, ?string $filename = null): array

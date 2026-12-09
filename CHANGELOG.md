@@ -1,3 +1,13 @@
+## [1.10.507] - 2026-12-09
+
+### Improved (Carga de Órdenes con Stock Insuficiente, Sincronía POS → Web y Alertas Sonoras)
+- **`Sales::loadOrderToCart()` + `script.blade.php` (Opción B)**:
+  - Sigue sin cargar al carrito productos con stock insuficiente, pero ahora muestra una **alerta detallada** listando exactamente qué productos de la orden se omitieron (`Pedido: X | Disponible: Y`).
+- **`VpsSyncService::syncOrderDetailsFromPos()` + `Sales::storeOrder()`**:
+  - Cuando oficina edita una orden web dentro de `jspos-sales`, los renglones, cantidades y total actualizados se sincronizan automáticamente de vuelta hacia `jspedidos` (`POST /api/sync/orders/update-details`) para que POS y portal web siempre cuadren al centavo.
+- **`Header\PortalAlerts`**:
+  - Agregado `wire:poll.10s.keep-alive` para seguir sonando incluso con la pestaña en segundo plano, y puntero independiente por pestaña para que múltiples pestañas abiertas no se roben alertas entre sí.
+
 ## [1.10.506] - 2026-12-08
 
 ### Added (Historial de Tasas por Fecha y Visibilidad de Tasa por Vendedor para Portal Web)

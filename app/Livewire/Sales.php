@@ -1930,10 +1930,19 @@ class Sales extends Component
 
         // Bypass reservation check because items are reserved by THIS order
         $this->bypassReservation = true;
+        $skippedItems = [];
 
         foreach ($orderDetails as $detail) {
             // Obtener el producto correspondiente
             $product = Product::find($detail->product_id);
+            if (!$product) {
+                $skippedItems[] = [
+                    'name' => "Producto #{$detail->product_id} (eliminado)",
+                    'requested' => (float) $detail->quantity,
+                    'available' => 0.0,
+                ];
+                continue;
+            }
 
             // Verificar metadata para items variables (bobinas)
             $metadata = json_decode($detail->metadata, true);
@@ -1942,6 +1951,22 @@ class Sales extends Component
                  // Cargar directamente el item variable
                  $this->addVariableItem($metadata['product_item_id']);
             } else {
+                 $isDynamic = $product->components->count() > 0 && !$product->is_pre_assembled;
+                 $targetWh = $detail->warehouse_id ?? $this->warehouse_id ?? ($this->warehouses->first()->id ?? null);
+                 if ($product->manage_stock == 1 && !$isDynamic && $targetWh) {
+                     $availStock = (float) $product->stockIn($targetWh);
+                     if ($availStock == 0 && $product->stock_qty > 0 && $product->productWarehouses()->count() == 0) {
+                         $availStock = (float) $product->stock_qty;
+                     }
+                     if ($availStock < (float) $detail->quantity) {
+                         $skippedItems[] = [
+                             'name' => $product->name,
+                             'requested' => (float) $detail->quantity,
+                             'available' => $availStock,
+                         ];
+                         continue;
+                     }
+                 }
                  // Producto normal o sin metadata
                  $this->AddProduct($product, $detail->quantity, $detail->warehouse_id);
             }
@@ -1953,6 +1978,10 @@ class Sales extends Component
         $this->recalculateCartWithSellerConfig();
 
         $this->dispatch('close-process-order');
+
+        if (!empty($skippedItems)) {
+            $this->dispatch('order-skipped-items', orderNumber: $order->order_number, items: $skippedItems);
+        }
     }
 
     public function loadWorkOrderToCart(int $workOrderId)
@@ -5737,6 +5766,9 @@ class Sales extends Component
                     $syncedOrderProductIds = array_merge($syncedOrderProductIds, $cartForSync->pluck('pid')->all());
                     if (!empty($syncedOrderProductIds)) {
                         app(\App\Services\VpsSyncService::class)->pushProductsByIds($syncedOrderProductIds);
+                    }
+                    if (!empty($order)) {
+                        app(\App\Services\VpsSyncService::class)->syncOrderDetailsFromPos($order);
                     }
                 } catch (\Throwable $e) {
                     Log::warning("Could not sync order stock update to VPS: " . $e->getMessage());

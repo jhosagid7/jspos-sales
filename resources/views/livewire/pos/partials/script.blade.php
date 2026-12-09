@@ -237,6 +237,32 @@
             $('#modalProcessOrder').modal('hide')
         })
 
+        Livewire.on('order-skipped-items', event => {
+            const payload = Array.isArray(event) ? (event[0] || {}) : (event || {});
+            const orderNum = payload.orderNumber || '';
+            const items = Array.isArray(payload.items) ? payload.items : [];
+            if (items.length === 0) return;
+
+            const lines = items.map(it => {
+                const req = Number(it.requested || 0);
+                const avail = Number(it.available || 0);
+                return '• ' + (it.name || 'Producto') + ' — Pedido: ' + req + ' | Disponible: ' + avail;
+            }).join('\n');
+
+            const bodyText = 'Los siguientes productos de la orden ' + orderNum + ' NO se cargaron al carrito por stock insuficiente:\n\n' + lines + '\n\nSi guardas la orden ahora, estos productos quedarán retirados y se actualizará también en el portal web.';
+
+            if (typeof swal === 'function') {
+                swal({
+                    title: '⚠️ Productos omitidos por stock insuficiente',
+                    text: bodyText,
+                    icon: 'warning',
+                    button: 'Entendido'
+                });
+            } else {
+                alert(bodyText);
+            }
+        })
+
     }) // livewire init
 
 
