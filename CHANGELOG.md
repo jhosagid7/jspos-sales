@@ -1,3 +1,9 @@
+## [1.10.510] - 2026-12-09
+
+### Fixed (Diagnóstico Real en Autorizaciones de Crédito POS)
+- **`Sales::requestCreditAuthorization()`**:
+  - Ya no oculta los errores SMTP/WhatsApp bajo el mensaje engañoso *"No se encontraron destinatarios de autorización configurados"*. Ahora muestra en pantalla el error exacto del envío (ej. límite diario de Gmail o fallo SMTP) y mantiene habilitada la casilla del PIN si éste ya se registró en base de datos.
+
 ## [1.10.509] - 2026-12-09
 
 ### Improved (Panel Accionable de Solicitudes de Edición Web en Órdenes)

@@ -6436,6 +6436,11 @@ class Sales extends Component
         }
 
         $sentCount = 0;
+        $createdPinsCount = 0;
+        $lastMailError = null;
+        $whatsappUnavailable = false;
+        $hasConfiguredRecipients = !empty(array_filter(array_map('trim', (array) $emailRecipients)))
+            || !empty($whatsappUserIds);
 
         // Enviar por correo a cada destinatario con su PIN Único Individual
         if (!empty($emailRecipients)) {
@@ -6458,6 +6463,7 @@ class Sales extends Component
                     'sale_id' => $saleId,
                     'expires_at' => now()->addMinutes(15),
                 ]);
+                $createdPinsCount++;
 
                 $personalMessage = $baseMessage . "\n*TU PIN DE AUTORIZACIÓN ÚNICO:* *" . $pin . "*\n(Válido por 15 minutos)";
 
@@ -6466,8 +6472,9 @@ class Sales extends Component
                         $msg->to($cleanEmail)->subject("{$actionTitle} POS - PIN: " . $pin);
                     });
                     $sentCount++;
-                } catch (\Exception $e) {
-                    \Log::error("Error enviando email auth: " . $e->getMessage());
+                } catch (\Throwable $e) {
+                    $lastMailError = $e->getMessage();
+                    \Log::error("Error enviando email auth ({$cleanEmail}): " . $e->getMessage());
                 }
             }
         }
@@ -6495,13 +6502,18 @@ class Sales extends Component
                                 'sale_id' => $saleId,
                                 'expires_at' => now()->addMinutes(15),
                             ]);
+                            $createdPinsCount++;
 
                             $personalMessage = $baseMessage . "\n*TU PIN DE AUTORIZACIÓN ÚNICO:* *" . $pin . "*\n(Válido por 15 minutos)";
-                            $whatsappService->sendMessage($phone, $personalMessage);
-                            $sentCount++;
+                            $waRes = $whatsappService->sendMessage($phone, $personalMessage);
+                            if (is_array($waRes) ? ($waRes['success'] ?? false) : (bool) $waRes) {
+                                $sentCount++;
+                            }
                         }
                     }
                 }
+            } else {
+                $whatsappUnavailable = true;
             }
         }
 
@@ -6509,9 +6521,17 @@ class Sales extends Component
             $this->pendingCreditAuthId = true;
             $this->creditAuthPin = '';
             $this->dispatch('noty', msg: 'Solicitud enviada a los supervisores con PIN único. Esperando PIN.', type: 'success');
-        } else {
+        } elseif (!$hasConfiguredRecipients) {
             $this->pendingCreditAuthId = null;
             $this->dispatch('noty', msg: 'No se encontraron destinatarios de autorización configurados.', type: 'warning');
+        } else {
+            // Recipients exist and PIN(s) were persisted in DB, but delivery failed (e.g. Gmail daily limit / SMTP error)
+            $this->pendingCreditAuthId = $createdPinsCount > 0 ? true : null;
+            $this->creditAuthPin = '';
+            $shortError = $lastMailError
+                ? \Illuminate\Support\Str::limit(preg_replace('/\s+/', ' ', $lastMailError), 160)
+                : ($whatsappUnavailable ? 'Servicio de WhatsApp desconectado' : 'Error de envío SMTP/WhatsApp');
+            $this->dispatch('noty', msg: "Error enviando PIN a supervisores: {$shortError}", type: 'error');
         }
     }
 
