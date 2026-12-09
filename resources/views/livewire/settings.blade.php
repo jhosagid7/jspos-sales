@@ -3030,37 +3030,37 @@ Departamento de Control de Calidad y Manufactura
 
                                     <div class="card-body p-3">
                                         {{-- Guía dinámica paso a paso según el proveedor seleccionado --}}
-                                        <div class="alert alert-info py-2 px-3 mb-3 border-0" style="background-color: #f0f7ff; border-left: 4px solid #0d6efd !important; font-size: 0.85rem;">
+                                        <div class="rounded py-2 px-3 mb-3" style="background-color: #f0f7ff; color: #1e293b; border: 1px solid #bfdbfe; border-left: 4px solid #0d6efd; font-size: 0.86rem; line-height: 1.55;">
                                             @if($smtpPreset === 'gmail')
-                                                <div class="fw-bold text-primary mb-1"><i class="fa fa-info-circle me-1"></i>Guía paso a paso para Gmail (500 correos/día gratis por cuenta):</div>
-                                                <ol class="mb-0 ps-3">
-                                                    <li>Inicia sesión en la cuenta Gmail de la empresa y entra a <a href="https://myaccount.google.com/security" target="_blank" class="fw-bold">Seguridad de Google</a>.</li>
+                                                <div class="fw-bold mb-1" style="color: #0b5ed7;"><i class="fa fa-info-circle me-1"></i>Guía paso a paso para Gmail (500 correos/día gratis por cuenta):</div>
+                                                <ol class="mb-0 ps-3" style="color: #1e293b;">
+                                                    <li>Inicia sesión en la cuenta Gmail de la empresa y entra a <a href="https://myaccount.google.com/security" target="_blank" style="color: #0b5ed7; text-decoration: underline; font-weight: 600;">Seguridad de Google</a>.</li>
                                                     <li>Activa la <strong>Verificación en 2 pasos</strong> (es obligatoria para que Google permita contraseñas de aplicación).</li>
-                                                    <li>Entra directo a <a href="https://myaccount.google.com/apppasswords" target="_blank" class="fw-bold">Contraseñas de aplicación (myaccount.google.com/apppasswords)</a>.</li>
+                                                    <li>Entra directo a <a href="https://myaccount.google.com/apppasswords" target="_blank" style="color: #0b5ed7; text-decoration: underline; font-weight: 600;">Contraseñas de aplicación (myaccount.google.com/apppasswords)</a>.</li>
                                                     <li>Escribe un nombre (ej. <code>JSPOS</code>) y haz clic en <strong>Crear</strong>.</li>
-                                                    <li>Copia la clave de <strong>16 letras</strong> y pégala en <strong>Contraseña de Aplicación SMTP</strong> <span class="text-danger">(NO uses tu contraseña normal de Gmail)</span>.</li>
+                                                    <li>Copia la clave de <strong>16 letras</strong> y pégala en <strong>Contraseña de Aplicación SMTP</strong> <span style="color: #dc2626; font-weight: 600;">(NO uses tu contraseña normal de Gmail)</span>.</li>
                                                     <li>En <strong>Correo / Usuario SMTP</strong> coloca tu correo completo (ej. <code>empresa@gmail.com</code>) y haz clic en <strong>Probar Correo</strong>.</li>
                                                 </ol>
                                             @elseif($smtpPreset === 'brevo')
-                                                <div class="fw-bold text-success mb-1"><i class="fa fa-info-circle me-1"></i>Guía paso a paso para Brevo (300 correos/día gratis, ideal para correo corporativo):</div>
-                                                <ol class="mb-0 ps-3">
-                                                    <li>Crea tu cuenta gratis en <a href="https://www.brevo.com" target="_blank" class="fw-bold">brevo.com</a> y valida tu correo remitente en <strong>Remitentes y dominios</strong>.</li>
-                                                    <li>Abre <a href="https://app.brevo.com/settings/keys/smtp" target="_blank" class="fw-bold">Configuración → SMTP y API → pestaña SMTP</a>.</li>
+                                                <div class="fw-bold mb-1" style="color: #15803d;"><i class="fa fa-info-circle me-1"></i>Guía paso a paso para Brevo (300 correos/día gratis, ideal para correo corporativo):</div>
+                                                <ol class="mb-0 ps-3" style="color: #1e293b;">
+                                                    <li>Crea tu cuenta gratis en <a href="https://www.brevo.com" target="_blank" style="color: #0b5ed7; text-decoration: underline; font-weight: 600;">brevo.com</a> y valida tu correo remitente en <strong>Remitentes y dominios</strong>.</li>
+                                                    <li>Abre <a href="https://app.brevo.com/settings/keys/smtp" target="_blank" style="color: #0b5ed7; text-decoration: underline; font-weight: 600;">Configuración → SMTP y API → pestaña SMTP</a>.</li>
                                                     <li>Copia el campo <strong>Inicio de sesión (Login)</strong> (ej. <code>9a1b2c@smtp-brevo.com</code>) y pégalo en <strong>Correo / Usuario SMTP</strong>.</li>
                                                     <li>Haz clic en <strong>Generar una nueva clave SMTP</strong>, cópiala y pégala en <strong>Contraseña de Aplicación SMTP</strong>.</li>
                                                     <li>En <strong>Correo Remitente (From Address)</strong> coloca tu correo verificado en Brevo y haz clic en <strong>Probar Correo</strong>.</li>
                                                 </ol>
                                             @elseif($smtpPreset === 'outlook')
-                                                <div class="fw-bold text-primary mb-1"><i class="fa fa-info-circle me-1"></i>Guía paso a paso para Outlook / Office 365:</div>
-                                                <ol class="mb-0 ps-3">
-                                                    <li>Entra a <a href="https://account.microsoft.com/security" target="_blank" class="fw-bold">Seguridad de Microsoft</a> y activa la <strong>Verificación en dos pasos</strong>.</li>
+                                                <div class="fw-bold mb-1" style="color: #0b5ed7;"><i class="fa fa-info-circle me-1"></i>Guía paso a paso para Outlook / Office 365:</div>
+                                                <ol class="mb-0 ps-3" style="color: #1e293b;">
+                                                    <li>Entra a <a href="https://account.microsoft.com/security" target="_blank" style="color: #0b5ed7; text-decoration: underline; font-weight: 600;">Seguridad de Microsoft</a> y activa la <strong>Verificación en dos pasos</strong>.</li>
                                                     <li>Crea una <strong>Contraseña de aplicación</strong> y pégala en <strong>Contraseña de Aplicación SMTP</strong>.</li>
                                                     <li>Si es cuenta empresarial de Microsoft 365, verifica que <strong>SMTP AUTH</strong> esté habilitado para ese buzón.</li>
                                                     <li>Coloca el mismo correo completo tanto en <strong>Correo / Usuario SMTP</strong> como en <strong>Correo Remitente</strong> y haz clic en <strong>Probar Correo</strong>.</li>
                                                 </ol>
                                             @elseif($smtpPreset === 'hostinger')
-                                                <div class="fw-bold text-dark mb-1"><i class="fa fa-info-circle me-1"></i>Guía paso a paso para Hostinger (Correo corporativo con tu dominio):</div>
-                                                <ol class="mb-0 ps-3">
+                                                <div class="fw-bold mb-1" style="color: #1e293b;"><i class="fa fa-info-circle me-1"></i>Guía paso a paso para Hostinger (Correo corporativo con tu dominio):</div>
+                                                <ol class="mb-0 ps-3" style="color: #1e293b;">
                                                     <li>Entra a tu <strong>hPanel de Hostinger → Correos electrónicos</strong> y crea o elige el buzón (ej. <code>notificaciones@tudominio.com</code>).</li>
                                                     <li>Verifica que el servidor sea <code>smtp.hostinger.com</code>, puerto <code>465</code> y encriptación <strong>SSL</strong>.</li>
                                                     <li>Coloca ese correo corporativo completo en <strong>Correo / Usuario SMTP</strong> y en <strong>Correo Remitente</strong>.</li>

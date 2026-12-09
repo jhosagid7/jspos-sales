@@ -1,3 +1,8 @@
+## [1.10.513] - 2026-12-09
+
+### Fixed (Contraste de Texto en Guía SMTP)
+- **`settings.blade.php`**: Reemplazado `alert-info` (que heredaba texto blanco del tema sobre fondo celeste) por texto oscuro de alto contraste (`#1e293b`) y enlaces subrayados en azul (`#0b5ed7`).
+
 ## [1.10.512] - 2026-12-09
 
 ### Improved (Guía Interactiva Paso a Paso por Proveedor en Configuración SMTP)
