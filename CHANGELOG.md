@@ -1,3 +1,13 @@
+## [1.10.516] - 2026-12-10
+
+### Fixed & Improved (Tendencia de Compra de 3 Meses y Actualización Instantánea al Cambiar Cliente en Ventas POS)
+- **`BuyingTrendService::getTrends()`**:
+  - Ahora calcula estrictamente la tendencia de los **últimos 3 meses** (`subMonths(3)`), excluyendo ventas devueltas/anuladas/eliminadas y ordenando por frecuencia de facturas (`COUNT(DISTINCT sales.id)`), cantidad total y compra más reciente.
+  - Eliminado el problema N+1 (ahora consulta productos y stock del depósito en un solo batch rápido) y devuelve arreglos planos seguros para Livewire 3.
+- **`Sales.php` + `buying-trends.blade.php`**:
+  - Eliminado `wire:ignore.self` y agregado `wire:key` dinámico por cliente y depósito (`buying-trends-card-{customer_id}-{warehouse_id}`), limpiando `$trends` al limpiar/facturar/guardar y recargando al cambiar de cliente o depósito: al seleccionar otro cliente, las sugerencias cambian al instante sin recargar la página.
+  - Agregada etiqueta de frecuencia (`Nx (3m)`) en cada producto sugerido.
+
 ## [1.10.515] - 2026-12-09
 
 ### Fixed (Autocompletado Accidental de Contraseña en Clientes)

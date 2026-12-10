@@ -2,55 +2,89 @@
 
 namespace App\Services;
 
+use App\Models\Product;
 use App\Models\SaleDetail;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 class BuyingTrendService
 {
     /**
-     * Get buying trends for a customer in a specific warehouse.
+     * Get buying trends for a customer in a specific warehouse based strictly on the last 3 months.
+     * Returns a clean array of associative arrays (safe for Livewire 3 hydration & instant morphing).
      *
      * @param int $customerId
      * @param int $warehouseId
      * @param int $limit
-     * @return Collection
+     * @param int $months
+     * @return array<int, array<string, mixed>>
      */
-    public function getTrends(int $customerId, int $warehouseId, int $limit = 10): Collection
+    public function getTrends(int $customerId, int $warehouseId, int $limit = 10, int $months = 3): array
     {
-        $cutoffDate = now()->subDays(90)->toDateTimeString();
+        $cutoffDate = now()->subMonths($months)->startOfDay();
 
-        return SaleDetail::query()
+        $rows = SaleDetail::query()
             ->join('sales', 'sale_details.sale_id', '=', 'sales.id')
             ->where('sales.customer_id', $customerId)
+            ->where('sales.created_at', '>=', $cutoffDate)
             ->whereNull('sale_details.deleted_at')
             ->whereNull('sales.deleted_at')
+            ->whereNotIn('sales.status', ['returned', 'deleted', 'cancelled'])
             ->select(
                 'sale_details.product_id',
-                DB::raw("SUM(CASE WHEN sale_details.created_at >= '$cutoffDate' THEN 1 ELSE 0 END) * 0.7 + COUNT(*) * 0.3 as trend_score")
+                DB::raw('COUNT(DISTINCT sales.id) as purchase_count'),
+                DB::raw('SUM(sale_details.quantity) as total_qty'),
+                DB::raw('MAX(sales.created_at) as last_purchased_at')
             )
             ->groupBy('sale_details.product_id')
-            ->orderByDesc('trend_score')
-            ->limit($limit * 2) // Get more initially to filter by stock
+            ->orderByDesc('purchase_count')
+            ->orderByDesc('total_qty')
+            ->orderByDesc('last_purchased_at')
+            ->limit($limit * 3)
+            ->get();
+
+        if ($rows->isEmpty()) {
+            return [];
+        }
+
+        $productIds = $rows->pluck('product_id')->unique()->values()->all();
+
+        $productsById = Product::query()
+            ->whereIn('id', $productIds)
+            ->whereNull('deleted_at')
+            ->with(['warehouses' => function ($q) use ($warehouseId) {
+                $q->where('warehouse_id', $warehouseId);
+            }, 'images'])
             ->get()
-            ->map(function ($detail) use ($warehouseId) {
-                $product = \App\Models\Product::with(['warehouses' => function ($q) use ($warehouseId) {
-                    $q->where('warehouse_id', $warehouseId);
-                }])->find($detail->product_id);
+            ->keyBy('id');
 
-                if (!$product || $product->deleted_at) {
-                    return null;
-                }
+        $trends = [];
+        foreach ($rows as $row) {
+            $product = $productsById->get($row->product_id);
+            if (!$product) {
+                continue;
+            }
 
-                $stock = $product->warehouses->first()->pivot->stock_qty ?? 0;
-                if ($stock <= 0) {
-                    return null;
-                }
+            $warehouseRel = $product->warehouses->first();
+            $stock = $warehouseRel ? (float) ($warehouseRel->pivot->stock_qty ?? 0) : 0.0;
+            if ($stock <= 0) {
+                continue;
+            }
 
-                $product->trend_score = $detail->trend_score;
-                return $product;
-            })
-            ->filter()
-            ->take($limit);
+            $trends[] = [
+                'id' => (int) $product->id,
+                'name' => (string) $product->name,
+                'photo' => $product->photo,
+                'stock_qty' => $stock,
+                'price' => (float) $product->price,
+                'purchase_count' => (int) $row->purchase_count,
+                'total_qty' => (float) $row->total_qty,
+            ];
+
+            if (count($trends) >= $limit) {
+                break;
+            }
+        }
+
+        return $trends;
     }
 }

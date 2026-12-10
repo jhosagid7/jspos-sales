@@ -59,7 +59,9 @@ class Sales extends Component
     public $customerConfig = null; // Store active customer config
     public $creditConfig = []; // Store customer credit configuration (Cliente > Vendedor > Global)
     //register customer
-    public $trends; // Initialized as collection in mount/loadBuyingTrends
+    public $trends = []; // Clean array of 3-month customer buying trends
+    public $trendsCustomerId = null;
+    public $trendsWarehouseId = null;
     public $cname, $caddress, $ccity, $cemail, $cphone, $ctaxpayerId, $ctype = 'Consumidor Final';
 
     //pay properties
@@ -1169,11 +1171,13 @@ class Sales extends Component
             $this->warehouse_id = $lockedWarehouseId;
             $this->dispatch('noty', msg: 'Tu usuario está bloqueado al depósito de tu sede.');
         }
+
+        $this->loadBuyingTrends();
     }
 
     public function mount()
     {
-        $this->trends = collect();
+        $this->trends = [];
         $this->config = ConfigurationService::getConfig();
         $this->decimalPlaces = ConfigurationService::getDecimalPlaces();
         $this->isMulticurrency = $this->config ? $this->config->isMulticurrency() : true;
@@ -1460,6 +1464,11 @@ class Sales extends Component
         
         // Re-hydrate config models if lost (e.g., F5 refresh loses untyped component properties)
         if ($this->customer) {
+            $activeCustomerId = isset($this->customer['id']) ? (int) $this->customer['id'] : null;
+            $activeWarehouseId = $this->warehouse_id ? (int) $this->warehouse_id : null;
+            if ($activeCustomerId !== $this->trendsCustomerId || $activeWarehouseId !== $this->trendsWarehouseId) {
+                $this->loadBuyingTrends();
+            }
             if (!$this->sellerConfig && isset($this->customer['seller_id'])) {
                 $seller = \App\Models\User::find($this->customer['seller_id']);
                 if ($seller) {
@@ -1820,7 +1829,7 @@ class Sales extends Component
 
             // Limpiar carrito actual
             $this->resetExcept(
-                'config', 'banks', 'bank', 'warehouses', 'warehouse_id', 'trends', 
+                'config', 'banks', 'bank', 'warehouses', 'warehouse_id', 
                 'invoiceCurrency_id', 'invoiceExchangeRate', 'displayCurrency',
                 'decimalPlaces', 'canManageAdjustments', 'canShowExchangeRate', 
                 'canSwitchWarehouse', 'moduleMultiWarehouse', 'moduleCredits', 
@@ -2525,12 +2534,18 @@ class Sales extends Component
     public function loadBuyingTrends()
     {
         if (!$this->customer || !isset($this->customer['id']) || !$this->warehouse_id) {
-            $this->trends = collect();
+            $this->trends = [];
+            $this->trendsCustomerId = null;
+            $this->trendsWarehouseId = null;
             return;
         }
 
+        $cid = (int) $this->customer['id'];
+        $wid = (int) $this->warehouse_id;
         $service = app(\App\Services\BuyingTrendService::class);
-                $this->trends = $service->getTrends($this->customer['id'], $this->warehouse_id);
+        $this->trends = $service->getTrends($cid, $wid);
+        $this->trendsCustomerId = $cid;
+        $this->trendsWarehouseId = $wid;
     }
 
     public function addToCartFromTrend($productId)
@@ -3614,6 +3629,7 @@ class Sales extends Component
         $this->originalSaleItems = [];
         $this->originalPaymentType = null;
         session()->forget(['payments', 'changeDistribution', 'remainingAmount', 'change', 'editing_sale_id', 'sale_customer']);
+        $this->trends = [];
         $this->save();
         $this->dispatch('refresh');
     }
@@ -5511,7 +5527,7 @@ class Sales extends Component
 
             $this->dispatch('close-modalPay', element: $type == 3 ? 'modalDeposit' : ($type == 4 ? 'modalNequi' : 'modalCash'));
             $this->resetExcept(
-                'config', 'banks', 'bank', 'warehouses', 'warehouse_id', 'trends', 
+                'config', 'banks', 'bank', 'warehouses', 'warehouse_id', 
                 'invoiceCurrency_id', 'invoiceExchangeRate', 'displayCurrency',
                 'decimalPlaces', 'canManageAdjustments', 'canShowExchangeRate', 
                 'canSwitchWarehouse', 'moduleMultiWarehouse', 'moduleCredits', 
@@ -5854,7 +5870,7 @@ class Sales extends Component
             }
 
             $this->resetExcept(
-                'config', 'banks', 'bank', 'warehouses', 'warehouse_id', 'trends', 
+                'config', 'banks', 'bank', 'warehouses', 'warehouse_id', 
                 'invoiceCurrency_id', 'invoiceExchangeRate', 'displayCurrency',
                 'decimalPlaces', 'canManageAdjustments', 'canShowExchangeRate', 
                 'canSwitchWarehouse', 'moduleMultiWarehouse', 'moduleCredits', 

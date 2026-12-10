@@ -1,8 +1,13 @@
-@if($customer && count($trends) > 0)
-<div x-data="{ expanded: false }" class="card card-outline card-success shadow-sm mt-3 animate__animated animate__fadeIn" :class="{ 'collapsed-card': !expanded }" style="border-radius: 15px; overflow: hidden;" wire:ignore.self>
+@if($customer && !empty($trends))
+<div wire:key="buying-trends-card-{{ $customer['id'] ?? 'none' }}-{{ $warehouse_id ?? '0' }}"
+     x-data="{ expanded: false }"
+     class="card card-outline card-success shadow-sm mt-3 animate__animated animate__fadeIn"
+     :class="{ 'collapsed-card': !expanded }"
+     style="border-radius: 15px; overflow: hidden;">
     <div class="card-header bg-white border-bottom-0">
         <h3 class="card-title text-success font-weight-bold">
             <i class="fas fa-fire mr-2"></i> Sugerencias para {{ explode(' ', $customer['name'])[0] }}
+            <span class="badge badge-success badge-pill ml-1" style="font-size: 0.68rem;">{{ count($trends) }}</span>
         </h3>
         <div class="card-tools">
             <button type="button" class="btn btn-tool text-success" @click="expanded = !expanded" style="transition: transform 0.3s ease;">
@@ -13,15 +18,24 @@
     <div class="card-body p-2" x-show="expanded" style="max-height: 450px; overflow-y: auto; display: none;">
         <div class="list-group list-group-flush">
             @foreach($trends as $trend)
+                @php
+                    $tId = is_array($trend) ? ($trend['id'] ?? null) : ($trend->id ?? null);
+                    $tName = is_array($trend) ? ($trend['name'] ?? '') : ($trend->name ?? '');
+                    $tPhoto = is_array($trend) ? ($trend['photo'] ?? null) : ($trend->photo ?? null);
+                    $tStock = (float) (is_array($trend) ? ($trend['stock_qty'] ?? 0) : ($trend->stock_qty ?? 0));
+                    $tPrice = (float) (is_array($trend) ? ($trend['price'] ?? 0) : ($trend->price ?? 0));
+                    $tCount = (int) (is_array($trend) ? ($trend['purchase_count'] ?? 0) : ($trend->purchase_count ?? 0));
+                @endphp
+                @if($tId)
                 <div class="list-group-item list-group-item-action p-2 border-0 mb-2 trend-item" 
                      style="border-radius: 12px; cursor: pointer; transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); background: #f8fdf8;"
-                     wire:click="addToCartFromTrend({{ $trend->id }})"
+                     wire:click="addToCartFromTrend({{ $tId }})"
                      wire:loading.attr="disabled"
-                     wire:key="trend-{{ $trend->id }}">
+                     wire:key="trend-{{ $customer['id'] ?? 'none' }}-{{ $tId }}">
                     <div class="d-flex align-items-center">
                         <div class="product-thumb-container mr-3 position-relative" style="width: 55px; height: 55px; flex-shrink: 0;">
-                            @if($trend->photo)
-                                <img src="{{ asset($trend->photo) }}" class="img-fluid rounded shadow-sm h-100 w-100" style="object-fit: cover;" alt="img" 
+                            @if($tPhoto)
+                                <img src="{{ asset($tPhoto) }}" class="img-fluid rounded shadow-sm h-100 w-100" style="object-fit: cover;" alt="img" 
                                      onerror="this.src='{{ asset('noimage.jpg') }}'; this.onerror=null;">
                             @else
                                 <div class="bg-light d-flex align-items-center justify-content-center rounded shadow-sm h-100 w-100">
@@ -33,15 +47,22 @@
                             </div>
                         </div>
                         <div class="flex-grow-1 overflow-hidden">
-                            <div class="font-weight-bold text-dark text-truncate" style="font-size: 0.85rem;" title="{{ $trend->name }}">
-                                {{ $trend->name }}
+                            <div class="font-weight-bold text-dark text-truncate" style="font-size: 0.85rem;" title="{{ $tName }}">
+                                {{ $tName }}
                             </div>
-                            <div class="d-flex justify-content-between align-items-center mt-1">
-                                <span class="badge badge-pill {{ $trend->stock_qty > 0 ? 'badge-success-soft text-success' : 'badge-danger-soft text-danger' }}" style="font-size: 0.7rem;">
-                                    {{ $trend->stock_qty }} en stock
-                                </span>
+                            <div class="d-flex justify-content-between align-items-center mt-1 flex-wrap" style="gap: 4px;">
+                                <div class="d-flex align-items-center" style="gap: 4px;">
+                                    <span class="badge badge-pill {{ $tStock > 0 ? 'badge-success-soft text-success' : 'badge-danger-soft text-danger' }}" style="font-size: 0.7rem;">
+                                        {{ rtrim(rtrim(number_format($tStock, 2, '.', ''), '0'), '.') }} en stock
+                                    </span>
+                                    @if($tCount > 0)
+                                        <span class="badge badge-pill badge-light border text-muted" style="font-size: 0.68rem;" title="Facturas en los últimos 3 meses">
+                                            {{ $tCount }}x (3m)
+                                        </span>
+                                    @endif
+                                </div>
                                 <div class="text-primary font-weight-bold" style="font-size: 0.9rem;">
-                                    {{ $primaryCurrency->symbol ?? '$' }}{{ number_format($trend->price, 2) }}
+                                    {{ $primaryCurrency->symbol ?? '$' }}{{ number_format($tPrice, 2) }}
                                 </div>
                             </div>
                         </div>
@@ -52,11 +73,12 @@
                         </div>
                     </div>
                 </div>
+                @endif
             @endforeach
         </div>
     </div>
     <div class="card-footer bg-light p-2 text-center" x-show="expanded" style="display: none;">
-        <small class="text-muted"><i class="fas fa-magic mr-1"></i> Basado en historial reciente</small>
+        <small class="text-muted"><i class="fas fa-magic mr-1"></i> Tendencia de compra — últimos 3 meses</small>
     </div>
 </div>
 
