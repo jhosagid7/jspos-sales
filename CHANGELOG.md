@@ -1,3 +1,10 @@
+## [1.10.523] - 2026-12-11
+
+### Fixed (Referencias BDV con "0" Extra al Final en Estados de Cuenta)
+- **`BankReconciliationService::referencesMatch()`**:
+  - En los estados de cuenta PDF del **Banco de Venezuela (BDV)**, los traspasos BDV-a-BDV (`TRASPASO OTRAS CTAS BDV`) aparecen con 13 dígitos agregando un `0` extra al final (ej. `0591367300860`) que no existe en el comprobante del cliente ni en los últimos 5 dígitos registrados en el POS (`059136730086` / `30086`).
+  - Ahora el comparador de referencias evalúa también la variante sin el `0` final para referencias de 10+ dígitos, conciliando automáticamente tanto pagos 1-a-1 como pagos divididos multi-factura de BDV (ej. `237.394,12 + 69.605,88 = 307.000,00 Bs`).
+
 ## [1.10.522] - 2026-12-11
 
 ### Fixed (Visibilidad de Conciliación Bancaria en el Menú Lateral y Menús Permitidos por Usuario)

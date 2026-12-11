@@ -1019,7 +1019,9 @@ class BankReconciliationService
     }
 
     /**
-     * Compara referencias bancarias por últimos 4 a 8 dígitos (maneja ceros a la izquierda y prefijos de banco).
+     * Compara referencias bancarias por últimos 4 a 8 dígitos (maneja ceros a la izquierda,
+     * prefijos de banco y el "0" extra al final que BDV agrega en estados de cuenta para traspasos BDV-a-BDV,
+     * ej. PDF "0591367300860" vs comprobante/POS "059136730086" o "30086").
      */
     protected function referencesMatch(string $pdfDigits, string $posDigits, bool $posIsSinRef): bool
     {
@@ -1027,17 +1029,33 @@ class BankReconciliationService
             return false;
         }
 
-        if ($pdfDigits === $posDigits) {
-            return true;
+        $pdfVariants = [$pdfDigits];
+        if (strlen($pdfDigits) >= 10 && str_ends_with($pdfDigits, '0')) {
+            $pdfVariants[] = substr($pdfDigits, 0, -1);
         }
 
-        $minLen = min(strlen($pdfDigits), strlen($posDigits));
-        if ($minLen < 4) {
-            return false;
+        $posVariants = [$posDigits];
+        if (strlen($posDigits) >= 10 && str_ends_with($posDigits, '0')) {
+            $posVariants[] = substr($posDigits, 0, -1);
         }
 
-        $compareLen = min(8, $minLen);
-        return substr($pdfDigits, -$compareLen) === substr($posDigits, -$compareLen);
+        foreach ($pdfVariants as $pv) {
+            foreach ($posVariants as $qv) {
+                if ($pv === $qv) {
+                    return true;
+                }
+                $minLen = min(strlen($pv), strlen($qv));
+                if ($minLen < 4) {
+                    continue;
+                }
+                $compareLen = min(8, $minLen);
+                if (substr($pv, -$compareLen) === substr($qv, -$compareLen)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**
