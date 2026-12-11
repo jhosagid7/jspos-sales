@@ -1,3 +1,10 @@
+## [1.10.521] - 2026-12-11
+
+### Added (Alerta de Sugerido por Referencia con Diferencia de Monto)
+- **`BankReconciliationService` (Pasada 2B) + `bank-reconciliation.blade.php`**:
+  - Cuando la **referencia bancaria coincide** (últimos 4–8 dígitos, ±3 días) con 1 o varios registros del POS pero el **monto no coincide exactamente** (abono parcial, sobrante, redondeo de tasa o error de tipeo), el sistema nunca lo auto-concilia en verde: lo marca como **🟡 Dif. Monto** mostrando la diferencia exacta (`⚠️ Dif. monto: POS X vs PDF Y (+/-Z)`) para revisión humana y confirmación en 1 clic.
+  - Por seguridad contable, el botón masivo *Confirmar Todos los Sugeridos* omite automáticamente los movimientos con `⚠️ Dif. monto` para que siempre sean verificados individualmente.
+
 ## [1.10.520] - 2026-12-11
 
 ### Added (Conciliación Multi-Factura 1-a-N y Reasignación de Banco en 1 Clic)

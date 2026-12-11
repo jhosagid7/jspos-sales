@@ -338,7 +338,11 @@
                                             @if ($item->status === 'reconciled')
                                                 <span class="badge badge-success">🟢 Conciliado</span>
                                             @elseif ($item->status === 'suggested')
-                                                <span class="badge badge-warning text-dark">🟡 Sugerido</span>
+                                                @if (str_starts_with((string) $item->matched_summary, '⚠️'))
+                                                    <span class="badge badge-warning text-dark">🟡 Dif. Monto</span>
+                                                @else
+                                                    <span class="badge badge-warning text-dark">🟡 Sugerido</span>
+                                                @endif
                                             @elseif ($item->status === 'ignored')
                                                 <span class="badge badge-secondary">Ignorado</span>
                                             @else

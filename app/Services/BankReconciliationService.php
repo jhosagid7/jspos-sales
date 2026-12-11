@@ -175,7 +175,7 @@ class BankReconciliationService
             }
         }
 
-        // 6. PASADA 2: Coincidencias Sugeridas (monto exacto + fecha cercana, requiere 1 clic de confirmación)
+        // 6. PASADA 2A y 2B: Coincidencias Sugeridas (2A: monto exacto + fecha cercana; 2B: misma referencia con diferencia de monto)
         foreach ($preparedTx as $idx => $tx) {
             if (isset($matchResults[$idx])) {
                 continue;
@@ -191,6 +191,44 @@ class BankReconciliationService
                     'matched_record_id' => $bestSuggested['id'],
                     'matched_record_ids' => [$bestSuggested['id']],
                     'matched_summary' => $bestSuggested['summary'],
+                    'reconciled_by' => null,
+                    'reconciled_at' => null,
+                ];
+                continue;
+            }
+
+            // Pasada 2B: Referencia coincide pero el monto difiere (pago parcial, sobrante, redondeo de tasa o error de tipeo)
+            $refGroup = $this->findBestRefDiffSuggestedMatch($tx, $enrichedPos, $usedPosIds);
+            if (!empty($refGroup)) {
+                $groupIds = [];
+                foreach ($refGroup as $cand) {
+                    $usedPosIds[$cand['id']] = true;
+                    $groupIds[] = $cand['id'];
+                }
+                $posSum = round(array_sum(array_column($refGroup, 'amount')), 2);
+                $pdfAmt = round((float) $tx['amount'], 2);
+                $diff = round($pdfAmt - $posSum, 2);
+                $sign = $diff > 0 ? '+' : '';
+                $baseSummary = count($refGroup) > 1
+                    ? $this->buildMultiSummary($refGroup)
+                    : $refGroup[0]['summary'];
+
+                $diffLabel = sprintf(
+                    '⚠️ Dif. monto: POS %s vs PDF %s (%s%s) · %s',
+                    number_format($posSum, 2, ',', '.'),
+                    number_format($pdfAmt, 2, ',', '.'),
+                    $sign,
+                    number_format($diff, 2, ',', '.'),
+                    $baseSummary
+                );
+
+                $matchResults[$idx] = [
+                    'status' => 'suggested',
+                    'match_confidence' => 'suggested',
+                    'matched_record_type' => $recordType,
+                    'matched_record_id' => $groupIds[0],
+                    'matched_record_ids' => $groupIds,
+                    'matched_summary' => $diffLabel,
                     'reconciled_by' => null,
                     'reconciled_at' => null,
                 ];
@@ -363,7 +401,8 @@ class BankReconciliationService
     }
 
     /**
-     * Confirma TODAS las coincidencias sugeridas de un lote en un solo clic.
+     * Confirma TODAS las coincidencias sugeridas de monto exacto en un solo clic.
+     * Por seguridad contable, omite las que tienen alerta `⚠️ Dif. monto` para revisión individual.
      */
     public function confirmAllSuggestions(int $batchId, bool $backfillSinRef = true, ?int $userId = null): int
     {
@@ -375,6 +414,9 @@ class BankReconciliationService
 
         $count = 0;
         foreach ($items as $item) {
+            if (str_starts_with((string) $item->matched_summary, '⚠️ Dif. monto')) {
+                continue;
+            }
             $this->confirmSuggestion($item->id, $backfillSinRef, $userId);
             $count++;
         }
@@ -816,6 +858,36 @@ class BankReconciliationService
         }
 
         return $best;
+    }
+
+    /**
+     * Pasada 2B: Referencia coincide (últimos 4-8 dígitos) dentro de ±3 días, pero el monto difiere.
+     * Nunca se auto-concilia; se marca como Sugerido con alerta de diferencia de monto para revisión humana.
+     */
+    protected function findBestRefDiffSuggestedMatch(array $tx, array $candidates, array $usedPosIds): array
+    {
+        $txRefDigits = $this->normalizeDigits($tx['reference'] ?? '');
+        if (strlen($txRefDigits) < 4) {
+            return [];
+        }
+
+        $txDate = Carbon::parse($tx['date']);
+        $matching = [];
+
+        foreach ($candidates as $cand) {
+            if (isset($usedPosIds[$cand['id']])) {
+                continue;
+            }
+            $daysDiff = abs($txDate->diffInDays(Carbon::parse($cand['date'])));
+            if ($daysDiff > 3) {
+                continue;
+            }
+            if ($this->referencesMatch($txRefDigits, $cand['ref_digits'], $cand['is_sin_ref'])) {
+                $matching[] = $cand;
+            }
+        }
+
+        return $matching;
     }
 
     protected function loadCandidatePosRecords(string $accountType, ?int $bankId, ?string $periodStart, ?string $periodEnd): Collection
