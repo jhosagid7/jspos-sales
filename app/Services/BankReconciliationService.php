@@ -84,16 +84,17 @@ class BankReconciliationService
             ->get()
             ->keyBy('line_hash');
 
-        // 3. Cargar IDs de registros POS ya consumidos por lotes anteriores
+        // 3. Cargar IDs de registros POS ya consumidos por lotes anteriores (1-a-1 y 1-a-N)
         $recordType = $this->getRecordTypeForAccount($accountType);
-        $alreadyConsumedIds = BankReconciliationItem::query()
-            ->where('matched_record_type', $recordType)
-            ->where('status', 'reconciled')
-            ->whereNotNull('matched_record_id')
-            ->pluck('matched_record_id')
-            ->map(fn ($id) => (int) $id)
-            ->flip()
-            ->all();
+        $alreadyConsumedIds = array_fill_keys(
+            $this->collectMatchedIds(
+                BankReconciliationItem::query()
+                    ->where('matched_record_type', $recordType)
+                    ->where('status', 'reconciled')
+                    ->get(['matched_record_id', 'matched_record_ids'])
+            ),
+            true
+        );
 
         // 4. Cargar registros POS candidatos en el rango [periodStart - 2d, periodEnd + 2d]
         $candidates = $this->loadCandidatePosRecords($accountType, $bankId, $periodStart, $periodEnd);
@@ -107,24 +108,26 @@ class BankReconciliationService
             $hash = $tx['line_hash'];
             if ($previouslyReconciledByHash->has($hash)) {
                 $prev = $previouslyReconciledByHash->get($hash);
+                $prevIds = $prev->getAllMatchedIds();
                 $matchResults[$idx] = [
                     'status' => 'reconciled',
                     'match_confidence' => 'exact',
                     'matched_record_type' => $prev->matched_record_type,
                     'matched_record_id' => $prev->matched_record_id,
+                    'matched_record_ids' => !empty($prevIds) ? $prevIds : null,
                     'matched_summary' => $prev->matched_summary
                         ? (str_starts_with($prev->matched_summary, '[Lote previo]') ? $prev->matched_summary : '[Lote previo] ' . $prev->matched_summary)
                         : '[Lote previo] Ya conciliado',
                     'reconciled_by' => $prev->reconciled_by,
                     'reconciled_at' => $prev->reconciled_at ?? now(),
                 ];
-                if ($prev->matched_record_id) {
-                    $usedPosIds[(int) $prev->matched_record_id] = true;
+                foreach ($prevIds as $pid) {
+                    $usedPosIds[$pid] = true;
                 }
             }
         }
 
-        // 5. PASADA 1: Coincidencias Exactas (1-a-1)
+        // 5A. PASADA 1A: Coincidencias Exactas 1-a-1
         foreach ($preparedTx as $idx => $tx) {
             if (isset($matchResults[$idx])) {
                 continue;
@@ -138,7 +141,34 @@ class BankReconciliationService
                     'match_confidence' => 'exact',
                     'matched_record_type' => $recordType,
                     'matched_record_id' => $bestCandidate['id'],
+                    'matched_record_ids' => [$bestCandidate['id']],
                     'matched_summary' => $bestCandidate['summary'],
+                    'reconciled_by' => $userId,
+                    'reconciled_at' => now(),
+                ];
+            }
+        }
+
+        // 5B. PASADA 1B: Coincidencias Exactas Multi-Factura (1 transferencia PDF = N registros POS con misma ref/cliente cuya suma coincide)
+        foreach ($preparedTx as $idx => $tx) {
+            if (isset($matchResults[$idx])) {
+                continue;
+            }
+
+            $group = $this->findBestMultiExactMatch($accountType, $tx, $enrichedPos, $usedPosIds);
+            if (!empty($group)) {
+                $groupIds = [];
+                foreach ($group as $cand) {
+                    $usedPosIds[$cand['id']] = true;
+                    $groupIds[] = $cand['id'];
+                }
+                $matchResults[$idx] = [
+                    'status' => 'reconciled',
+                    'match_confidence' => 'exact',
+                    'matched_record_type' => $recordType,
+                    'matched_record_id' => $groupIds[0],
+                    'matched_record_ids' => $groupIds,
+                    'matched_summary' => $this->buildMultiSummary($group),
                     'reconciled_by' => $userId,
                     'reconciled_at' => now(),
                 ];
@@ -159,6 +189,7 @@ class BankReconciliationService
                     'match_confidence' => 'suggested',
                     'matched_record_type' => $recordType,
                     'matched_record_id' => $bestSuggested['id'],
+                    'matched_record_ids' => [$bestSuggested['id']],
                     'matched_summary' => $bestSuggested['summary'],
                     'reconciled_by' => null,
                     'reconciled_at' => null,
@@ -169,6 +200,7 @@ class BankReconciliationService
                     'match_confidence' => 'none',
                     'matched_record_type' => null,
                     'matched_record_id' => null,
+                    'matched_record_ids' => null,
                     'matched_summary' => null,
                     'reconciled_by' => null,
                     'reconciled_at' => null,
@@ -218,6 +250,7 @@ class BankReconciliationService
                     'match_confidence' => $match['match_confidence'],
                     'matched_record_type' => $match['matched_record_type'],
                     'matched_record_id' => $match['matched_record_id'],
+                    'matched_record_ids' => !empty($match['matched_record_ids']) ? json_encode($match['matched_record_ids']) : null,
                     'matched_summary' => $match['matched_summary'] ? mb_substr((string) $match['matched_summary'], 0, 255) : null,
                     'reconciled_by' => $match['reconciled_by'],
                     'reconciled_at' => $match['reconciled_at'],
@@ -248,20 +281,18 @@ class BankReconciliationService
 
         $recordType = $this->getRecordTypeForAccount($batch->account_type);
 
-        // Excluir todos los IDs conciliados en cualquier lote o sugeridos en este lote
-        $matchedIds = BankReconciliationItem::query()
-            ->where('matched_record_type', $recordType)
-            ->whereNotNull('matched_record_id')
-            ->where(function ($q) use ($batch) {
-                $q->where('status', 'reconciled')
-                    ->orWhere(function ($q2) use ($batch) {
-                        $q2->where('batch_id', $batch->id)->where('status', 'suggested');
-                    });
-            })
-            ->pluck('matched_record_id')
-            ->map(fn ($id) => (int) $id)
-            ->unique()
-            ->all();
+        // Excluir todos los IDs conciliados en cualquier lote o sugeridos en este lote (1-a-1 y 1-a-N)
+        $matchedIds = $this->collectMatchedIds(
+            BankReconciliationItem::query()
+                ->where('matched_record_type', $recordType)
+                ->where(function ($q) use ($batch) {
+                    $q->where('status', 'reconciled')
+                        ->orWhere(function ($q2) use ($batch) {
+                            $q2->where('batch_id', $batch->id)->where('status', 'suggested');
+                        });
+                })
+                ->get(['matched_record_id', 'matched_record_ids'])
+        );
 
         $start = $batch->period_start->toDateString();
         $end = $batch->period_end->toDateString();
@@ -352,29 +383,50 @@ class BankReconciliationService
     }
 
     /**
-     * Vincula manualmente un movimiento del PDF con un registro del POS.
+     * Vincula manualmente un movimiento del PDF con uno o varios registros del POS.
      */
     public function manualMatch(int $itemId, string $recordType, int $recordId, bool $backfillSinRef = true, ?int $userId = null): BankReconciliationItem
     {
+        return $this->manualMatchMultiple($itemId, $recordType, [$recordId], $backfillSinRef, $userId);
+    }
+
+    /**
+     * Vincula manualmente un movimiento del PDF con 1 o N registros del POS (soporta pagos divididos en varias facturas).
+     */
+    public function manualMatchMultiple(int $itemId, string $recordType, array $recordIds, bool $backfillSinRef = true, ?int $userId = null): BankReconciliationItem
+    {
+        $recordIds = array_values(array_unique(array_filter(array_map('intval', $recordIds))));
+        if (empty($recordIds)) {
+            throw new \InvalidArgumentException('Debes seleccionar al menos un registro del POS.');
+        }
+
         $item = BankReconciliationItem::with('batch')->findOrFail($itemId);
 
-        $record = match ($recordType) {
-            'bank_record' => BankRecord::findOrFail($recordId),
-            'zelle_record' => ZelleRecord::findOrFail($recordId),
-            'usdt_record' => UsdtRecord::findOrFail($recordId),
+        $records = match ($recordType) {
+            'bank_record' => BankRecord::whereIn('id', $recordIds)->get(),
+            'zelle_record' => ZelleRecord::whereIn('id', $recordIds)->get(),
+            'usdt_record' => UsdtRecord::whereIn('id', $recordIds)->get(),
             default => throw new \InvalidArgumentException("Tipo de registro no soportado: {$recordType}"),
         };
 
-        $enriched = $this->enrichPosRecords($item->batch->account_type, collect([$record]));
-        $summary = $enriched[0]['summary'] ?? "Registro #{$recordId}";
+        if ($records->isEmpty()) {
+            throw new \RuntimeException('No se encontraron los registros POS seleccionados.');
+        }
 
-        DB::transaction(function () use ($item, $recordType, $recordId, $summary, $backfillSinRef, $userId) {
+        $enriched = $this->enrichPosRecords($item->batch->account_type, $records);
+        $summary = count($enriched) > 1
+            ? $this->buildMultiSummary($enriched)
+            : ($enriched[0]['summary'] ?? 'Registro #' . $recordIds[0]);
+
+        DB::transaction(function () use ($item, $recordType, $recordIds, $summary, $backfillSinRef, $userId) {
             if ($backfillSinRef && $recordType === 'bank_record' && !empty($item->reference)) {
-                $bankRecord = BankRecord::find($recordId);
-                if ($bankRecord && str_starts_with(strtoupper((string) $bankRecord->reference), 'SIN-REF')) {
-                    BankRecord::where('id', $bankRecord->id)->update([
-                        'reference' => mb_substr($item->reference, 0, 100),
-                    ]);
+                $bankRecords = BankRecord::whereIn('id', $recordIds)->get();
+                foreach ($bankRecords as $br) {
+                    if (str_starts_with(strtoupper((string) $br->reference), 'SIN-REF')) {
+                        BankRecord::where('id', $br->id)->update([
+                            'reference' => mb_substr($item->reference, 0, 100),
+                        ]);
+                    }
                 }
             }
 
@@ -382,7 +434,8 @@ class BankReconciliationService
                 'status' => 'reconciled',
                 'match_confidence' => 'manual',
                 'matched_record_type' => $recordType,
-                'matched_record_id' => $recordId,
+                'matched_record_id' => $recordIds[0],
+                'matched_record_ids' => $recordIds,
                 'matched_summary' => mb_substr($summary, 0, 255),
                 'reconciled_by' => $userId,
                 'reconciled_at' => now(),
@@ -392,6 +445,30 @@ class BankReconciliationService
         });
 
         return $item->fresh();
+    }
+
+    /**
+     * Reasigna un registro bancario del POS que fue cargado en el banco equivocado
+     * (ej. Mercantil Personal vs Mercantil Jurídica) y recalcula el saldo de ambos bancos.
+     */
+    public function reassignBankRecord(int $bankRecordId, int $newBankId): BankRecord
+    {
+        $record = BankRecord::findOrFail($bankRecordId);
+        $oldBankId = (int) $record->bank_id;
+
+        if ($oldBankId === $newBankId) {
+            return $record;
+        }
+
+        DB::transaction(function () use ($record, $oldBankId, $newBankId) {
+            $record->bank_id = $newBankId;
+            $record->save(); // booted::saved recalcula $newBankId
+            if ($oldBankId > 0) {
+                BankTreasuryService::recalculateBalance($oldBankId);
+            }
+        });
+
+        return $record->fresh();
     }
 
     /**
@@ -407,6 +484,7 @@ class BankReconciliationService
                 'match_confidence' => 'none',
                 'matched_record_type' => null,
                 'matched_record_id' => null,
+                'matched_record_ids' => null,
                 'matched_summary' => null,
                 'reconciled_by' => null,
                 'reconciled_at' => null,
@@ -431,6 +509,7 @@ class BankReconciliationService
                 'match_confidence' => 'none',
                 'matched_record_type' => null,
                 'matched_record_id' => null,
+                'matched_record_ids' => null,
                 'matched_summary' => null,
                 'reconciled_by' => null,
                 'reconciled_at' => null,
@@ -458,13 +537,12 @@ class BankReconciliationService
         $batch = $item->batch;
         $recordType = $this->getRecordTypeForAccount($batch->account_type);
 
-        $alreadyMatchedIds = BankReconciliationItem::query()
-            ->where('matched_record_type', $recordType)
-            ->where('status', 'reconciled')
-            ->whereNotNull('matched_record_id')
-            ->pluck('matched_record_id')
-            ->map(fn ($id) => (int) $id)
-            ->all();
+        $alreadyMatchedIds = $this->collectMatchedIds(
+            BankReconciliationItem::query()
+                ->where('matched_record_type', $recordType)
+                ->where('status', 'reconciled')
+                ->get(['matched_record_id', 'matched_record_ids'])
+        );
 
         $txDate = $item->transaction_date ? Carbon::parse($item->transaction_date) : now();
         $start = $txDate->copy()->subDays(15)->toDateString();
@@ -592,6 +670,118 @@ class BankReconciliationService
         }
 
         return $best;
+    }
+
+    /**
+     * Pasada 1B: Coincidencia exacta Multi-Factura (1 transferencia PDF = N registros POS).
+     * Ejemplo: cliente transfiere 86.973,00 Bs (ref ...53714) y en el POS lo dividen en Fact #6244 (50.432,54) + Fact #6245 (36.540,46).
+     */
+    protected function findBestMultiExactMatch(string $accountType, array $tx, array $candidates, array $usedPosIds): array
+    {
+        $txAmount = round((float) $tx['amount'], 2);
+        $txDate = Carbon::parse($tx['date']);
+        $txRefDigits = $this->normalizeDigits($tx['reference'] ?? '');
+        $txSender = (string) ($tx['sender_name'] ?? '');
+
+        if ($accountType === 'bank') {
+            if ($txRefDigits === '') {
+                return [];
+            }
+
+            $matching = [];
+            foreach ($candidates as $cand) {
+                if (isset($usedPosIds[$cand['id']])) {
+                    continue;
+                }
+                $daysDiff = abs($txDate->diffInDays(Carbon::parse($cand['date'])));
+                if ($daysDiff > 2) {
+                    continue;
+                }
+                if ($this->referencesMatch($txRefDigits, $cand['ref_digits'], $cand['is_sin_ref'])) {
+                    $matching[] = $cand;
+                }
+            }
+
+            if (count($matching) >= 2) {
+                $sum = round(array_sum(array_column($matching, 'amount')), 2);
+                if (abs($sum - $txAmount) <= 0.025) {
+                    return $matching;
+                }
+            }
+
+            return [];
+        }
+
+        // Zelle / USDT: agrupar registros disponibles en ±1 día por referencia o por cliente/remitente
+        $groups = [];
+        foreach ($candidates as $cand) {
+            if (isset($usedPosIds[$cand['id']])) {
+                continue;
+            }
+            $daysDiff = abs($txDate->diffInDays(Carbon::parse($cand['date'])));
+            if ($daysDiff > 1) {
+                continue;
+            }
+
+            if ($accountType === 'zelle' && $txSender !== '') {
+                $nameSim = $this->nameTokenSimilarity($txSender, $cand['sender_name'] ?: $cand['customer_name']);
+                $refMatch = $this->referencesMatch($txRefDigits, $cand['ref_digits'], false);
+                if (!$refMatch && $nameSim < 0.50) {
+                    continue;
+                }
+            }
+
+            $groupKey = $cand['ref_digits'] !== ''
+                ? 'ref:' . substr($cand['ref_digits'], -6)
+                : 'cust:' . mb_strtolower(trim((string) ($cand['customer_name'] ?: ($cand['sender_name'] ?: 'unknown'))));
+
+            $groups[$groupKey][] = $cand;
+        }
+
+        foreach ($groups as $group) {
+            if (count($group) < 2) {
+                continue;
+            }
+            $sum = round(array_sum(array_column($group, 'amount')), 2);
+            if (abs($sum - $txAmount) <= 0.025) {
+                return $group;
+            }
+        }
+
+        return [];
+    }
+
+    protected function buildMultiSummary(array $group): string
+    {
+        $count = count($group);
+        $first = $group[0];
+        $who = $first['customer_name'] ?: ($first['sender_name'] ?: 'Varios');
+        $parts = [];
+        foreach ($group as $cand) {
+            $label = $cand['sale_ref'] ?: ('POS #' . $cand['id']);
+            $parts[] = $label . ' (' . number_format((float) $cand['amount'], 2, ',', '.') . ')';
+        }
+
+        return "[{$count} pagos] {$who} · " . implode(' + ', $parts);
+    }
+
+    protected function collectMatchedIds(Collection $items): array
+    {
+        $ids = [];
+        foreach ($items as $item) {
+            if (is_array($item->matched_record_ids)) {
+                foreach ($item->matched_record_ids as $id) {
+                    if ($id) {
+                        $ids[] = (int) $id;
+                    }
+                }
+            }
+            if ($item->matched_record_id) {
+                $ids[] = (int) $item->matched_record_id;
+            }
+        }
+
+        return array_values(array_unique($ids));
     }
 
     protected function findBestSuggestedMatch(string $accountType, array $tx, array $candidates, array $usedPosIds): ?array

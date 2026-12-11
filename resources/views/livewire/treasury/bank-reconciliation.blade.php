@@ -235,37 +235,64 @@
                                     <th>Factura / Nota</th>
                                     <th class="text-right">Monto ({{ $cur }})</th>
                                     <th>Estado POS</th>
+                                    @if ($activeBatch->account_type === 'bank')
+                                        <th style="min-width: 240px;">¿Banco Equivocado? Mover a:</th>
+                                    @endif
                                 </tr>
                             </thead>
                             <tbody>
                                 @forelse ($unmatchedPos as $pos)
                                     <tr>
-                                        <td class="text-nowrap">{{ \Carbon\Carbon::parse($pos['date'])->format('d/m/Y') }}</td>
-                                        <td>
+                                        <td class="text-nowrap align-middle">{{ \Carbon\Carbon::parse($pos['date'])->format('d/m/Y') }}</td>
+                                        <td class="align-middle">
                                             <code>{{ $pos['reference'] ?: 'SIN REF' }}</code>
                                         </td>
-                                        <td>
+                                        <td class="align-middle">
                                             <strong>{{ $pos['customer_name'] ?: ($pos['sender_name'] ?: 'Sin cliente asignado') }}</strong>
                                             @if ($pos['sender_name'] && $pos['customer_name'] && strcasecmp($pos['sender_name'], $pos['customer_name']) !== 0)
                                                 <div class="small text-muted">Remitente: {{ $pos['sender_name'] }}</div>
                                             @endif
                                         </td>
-                                        <td class="small">
+                                        <td class="small align-middle">
                                             {{ $pos['sale_ref'] ?: '—' }}
                                             @if ($pos['note'])
                                                 <div class="text-muted">{{ \Illuminate\Support\Str::limit($pos['note'], 60) }}</div>
                                             @endif
                                         </td>
-                                        <td class="text-right font-weight-bold text-danger text-nowrap">
+                                        <td class="text-right font-weight-bold text-danger text-nowrap align-middle">
                                             {{ number_format((float) $pos['amount'], 2, ',', '.') }}
                                         </td>
-                                        <td>
+                                        <td class="align-middle">
                                             <span class="badge badge-danger">{{ strtoupper($pos['status'] ?: 'REGISTRADO') }}</span>
                                         </td>
+                                        @if ($activeBatch->account_type === 'bank')
+                                            <td class="align-middle">
+                                                <div class="input-group input-group-sm">
+                                                    <select wire:model="reassignBankTargets.{{ $pos['id'] }}" class="form-control form-control-sm">
+                                                        <option value="">-- Elegir banco correcto --</option>
+                                                        @foreach ($banks as $targetBank)
+                                                            @if ((int) $targetBank->id !== (int) $activeBatch->bank_id)
+                                                                <option value="{{ $targetBank->id }}">
+                                                                    {{ $targetBank->name }}
+                                                                    @if ($targetBank->account_number)
+                                                                        (***{{ substr($targetBank->account_number, -4) }})
+                                                                    @endif
+                                                                </option>
+                                                            @endif
+                                                        @endforeach
+                                                    </select>
+                                                    <div class="input-group-append">
+                                                        <button type="button" wire:click="reassignBankRecord({{ $pos['id'] }})" wire:confirm="¿Mover este pago al banco seleccionado? Se recalculará el saldo de ambos bancos." class="btn btn-outline-warning btn-sm" title="Mover al banco correcto">
+                                                            <i class="fas fa-exchange-alt"></i>
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            </td>
+                                        @endif
                                     </tr>
                                 @empty
                                     <tr>
-                                        <td colspan="6" class="text-center py-4 text-success">
+                                        <td colspan="{{ $activeBatch->account_type === 'bank' ? 7 : 6 }}" class="text-center py-4 text-success">
                                             <i class="fas fa-check-circle fa-lg mr-1"></i>
                                             ¡Excelente! Todos los pagos registrados en el POS durante este período aparecen respaldados en el PDF bancario.
                                         </td>
@@ -462,10 +489,33 @@
                             <input type="text" wire:model.live.debounce.300ms="manualSearch" class="form-control form-control-sm" placeholder="Buscar pago en POS por referencia, cliente o monto...">
                         </div>
 
+                        @php
+                            $selectedSum = 0.0;
+                            foreach ($manualCandidates as $c) {
+                                if (in_array((string) $c['id'], array_map('strval', $manualSelectedIds), true)) {
+                                    $selectedSum += (float) $c['amount'];
+                                }
+                            }
+                            $modalRecordType = $manualCandidates->first()['record_type'] ?? ($manualItem->batch->account_type === 'bank' ? 'bank_record' : ($manualItem->batch->account_type === 'zelle' ? 'zelle_record' : 'usdt_record'));
+                        @endphp
+
+                        @if (count($manualSelectedIds) > 0)
+                            <div class="alert {{ abs($selectedSum - (float) $manualItem->amount) <= 0.025 ? 'alert-success' : 'alert-warning' }} py-2 px-3 mb-2 d-flex justify-content-between align-items-center small">
+                                <div>
+                                    <strong>{{ count($manualSelectedIds) }} pago(s) marcados</strong> ·
+                                    Suma: <strong>{{ number_format($selectedSum, 2, ',', '.') }}</strong> vs. PDF: <strong>{{ number_format((float) $manualItem->amount, 2, ',', '.') }}</strong>
+                                </div>
+                                <button type="button" wire:click="linkSelectedManualRecords('{{ $modalRecordType }}')" class="btn btn-success btn-xs font-weight-bold">
+                                    <i class="fas fa-check-double mr-1"></i> Vincular {{ count($manualSelectedIds) }} Seleccionados
+                                </button>
+                            </div>
+                        @endif
+
                         <div class="table-responsive" style="max-height: 320px;">
                             <table class="table table-sm table-hover mb-0">
                                 <thead class="thead-light">
                                     <tr>
+                                        <th style="width: 30px;" title="Marca varios si fue un pago dividido en múltiples facturas">✓</th>
                                         <th>Fecha</th>
                                         <th>Referencia</th>
                                         <th>Detalle POS</th>
@@ -476,13 +526,16 @@
                                 <tbody>
                                     @forelse ($manualCandidates as $cand)
                                         <tr>
-                                            <td class="text-nowrap">{{ \Carbon\Carbon::parse($cand['date'])->format('d/m/Y') }}</td>
-                                            <td><code>{{ $cand['reference'] ?: 'SIN REF' }}</code></td>
-                                            <td class="small">{{ $cand['summary'] }}</td>
-                                            <td class="text-right font-weight-bold text-nowrap">
+                                            <td class="align-middle">
+                                                <input type="checkbox" wire:model.live="manualSelectedIds" value="{{ $cand['id'] }}">
+                                            </td>
+                                            <td class="text-nowrap align-middle">{{ \Carbon\Carbon::parse($cand['date'])->format('d/m/Y') }}</td>
+                                            <td class="align-middle"><code>{{ $cand['reference'] ?: 'SIN REF' }}</code></td>
+                                            <td class="small align-middle">{{ $cand['summary'] }}</td>
+                                            <td class="text-right font-weight-bold text-nowrap align-middle">
                                                 {{ number_format((float) $cand['amount'], 2, ',', '.') }}
                                             </td>
-                                            <td class="text-right">
+                                            <td class="text-right align-middle">
                                                 <button type="button" wire:click="linkManualRecord('{{ $cand['record_type'] }}', {{ $cand['id'] }})" class="btn btn-success btn-xs">
                                                     <i class="fas fa-check"></i> Elegir
                                                 </button>
@@ -490,7 +543,7 @@
                                         </tr>
                                     @empty
                                         <tr>
-                                            <td colspan="5" class="text-center py-3 text-muted">
+                                            <td colspan="6" class="text-center py-3 text-muted">
                                                 No se encontraron pagos disponibles sin conciliar para esta cuenta.
                                             </td>
                                         </tr>

@@ -1,3 +1,12 @@
+## [1.10.520] - 2026-12-11
+
+### Added (Conciliación Multi-Factura 1-a-N y Reasignación de Banco en 1 Clic)
+- **Pagos Divididos / Multi-Factura (`BankReconciliationService` + `matched_record_ids`)**:
+  - Cuando un cliente paga varias facturas con una sola transferencia bancaria (ej. `86.973,00 Bs` Ref `...53714` dividido en Factura `#6244` por `50.432,54` + Factura `#6245` por `36.540,46`), el motor agrupa automáticamente los registros POS con la misma referencia/cliente cuya suma coincide con el PDF y los concilia en **🟢 Verde** mostrando el desglose (`[2 pagos] ...`), eliminándolos de la pestaña roja *En POS sin PDF*.
+  - En el modal **Vincular Manualmente**, ahora se pueden marcar checkboxes de múltiples pagos del POS (con suma en vivo vs. monto PDF) para vincular pagos divididos en 1 clic.
+- **Corrección Rápida de Banco Equivocado (`reassignBankRecord`)**:
+  - En la pestaña **🔴 En POS sin PDF**, cada pago bancario incluye ahora un selector inline **¿Banco Equivocado? Mover a:** con número de cuenta (`***ult4`) para mover pagos registrados en el banco incorrecto (ej. *Mercantil Personal* → *Mercantil Jurídica*) en 1 clic, recalculando automáticamente el saldo de ambos bancos.
+
 ## [1.10.519] - 2026-12-11
 
 ### Fixed (Lector PDF Embebido sin Dependencia de Composer para Actualizaciones por Updater)

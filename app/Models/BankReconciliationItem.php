@@ -21,6 +21,7 @@ class BankReconciliationItem extends Model
         'match_confidence',
         'matched_record_type',
         'matched_record_id',
+        'matched_record_ids',
         'matched_summary',
         'reconciled_by',
         'reconciled_at',
@@ -29,6 +30,7 @@ class BankReconciliationItem extends Model
     protected $casts = [
         'transaction_date' => 'date',
         'amount' => 'decimal:2',
+        'matched_record_ids' => 'array',
         'reconciled_at' => 'datetime',
     ];
 
@@ -40,5 +42,25 @@ class BankReconciliationItem extends Model
     public function reconciledByUser()
     {
         return $this->belongsTo(User::class, 'reconciled_by');
+    }
+
+    /**
+     * Devuelve todos los IDs de registros POS vinculados a esta línea (soporta 1-a-1 y 1-a-N).
+     */
+    public function getAllMatchedIds(): array
+    {
+        $ids = [];
+        if (is_array($this->matched_record_ids)) {
+            foreach ($this->matched_record_ids as $id) {
+                if ($id) {
+                    $ids[] = (int) $id;
+                }
+            }
+        }
+        if ($this->matched_record_id) {
+            $ids[] = (int) $this->matched_record_id;
+        }
+
+        return array_values(array_unique($ids));
     }
 }

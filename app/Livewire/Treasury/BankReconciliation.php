@@ -28,10 +28,14 @@ class BankReconciliation extends Component
     public string $activeTab = 'all'; // all | reconciled | pending | unmatched_pos | ignored
     public string $search = '';
 
-    // Modal de vinculación manual
+    // Modal de vinculación manual (soporta 1 o N pagos divididos)
     public bool $showManualModal = false;
     public ?int $manualItemId = null;
     public string $manualSearch = '';
+    public array $manualSelectedIds = [];
+
+    // Reasignación rápida de banco en pestaña "En POS sin PDF" (ej. Mercantil Personal → Jurídica)
+    public array $reassignBankTargets = [];
 
     // Mensajes de feedback
     public ?string $statusMessage = null;
@@ -203,6 +207,7 @@ class BankReconciliation extends Component
     {
         $this->manualItemId = $itemId;
         $this->manualSearch = '';
+        $this->manualSelectedIds = [];
         $this->showManualModal = true;
     }
 
@@ -211,6 +216,7 @@ class BankReconciliation extends Component
         $this->showManualModal = false;
         $this->manualItemId = null;
         $this->manualSearch = '';
+        $this->manualSelectedIds = [];
     }
 
     public function linkManualRecord(string $recordType, int $recordId, BankReconciliationService $service): void
@@ -227,6 +233,50 @@ class BankReconciliation extends Component
         } catch (\Throwable $e) {
             $this->statusType = 'danger';
             $this->statusMessage = 'Error al vincular: ' . $e->getMessage();
+        }
+    }
+
+    public function linkSelectedManualRecords(string $recordType, BankReconciliationService $service): void
+    {
+        if (!$this->manualItemId || empty($this->manualSelectedIds)) {
+            $this->statusType = 'warning';
+            $this->statusMessage = 'Marca al menos un pago del POS para vincular.';
+            return;
+        }
+
+        try {
+            $ids = array_values(array_unique(array_map('intval', $this->manualSelectedIds)));
+            $service->manualMatchMultiple($this->manualItemId, $recordType, $ids, true, Auth::id());
+            $this->closeManualModal();
+            $this->statusType = 'success';
+            $this->statusMessage = count($ids) > 1
+                ? 'Se vincularon ' . count($ids) . ' pagos del POS (pago dividido) al movimiento bancario.'
+                : 'Movimiento vinculado manualmente y conciliado.';
+        } catch (\Throwable $e) {
+            $this->statusType = 'danger';
+            $this->statusMessage = 'Error al vincular: ' . $e->getMessage();
+        }
+    }
+
+    public function reassignBankRecord(int $recordId, BankReconciliationService $service): void
+    {
+        $newBankId = (int) ($this->reassignBankTargets[$recordId] ?? 0);
+        if ($newBankId <= 0) {
+            $this->statusType = 'warning';
+            $this->statusMessage = 'Selecciona el banco destino correcto antes de mover el pago.';
+            return;
+        }
+
+        try {
+            $service->reassignBankRecord($recordId, $newBankId);
+            unset($this->reassignBankTargets[$recordId]);
+            $bank = Bank::find($newBankId);
+            $bankName = $bank ? ($bank->name . ($bank->account_number ? ' (***' . substr($bank->account_number, -4) . ')' : '')) : ('#' . $newBankId);
+            $this->statusType = 'success';
+            $this->statusMessage = "Pago POS #{$recordId} movido a {$bankName} y saldos recalculados.";
+        } catch (\Throwable $e) {
+            $this->statusType = 'danger';
+            $this->statusMessage = 'No se pudo mover el pago de banco: ' . $e->getMessage();
         }
     }
 
