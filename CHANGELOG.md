@@ -1,3 +1,10 @@
+## [1.10.517] - 2026-12-11
+
+### Fixed (Persistencia de Orden Activa en Sesión al Facturar o Editar)
+- **`Sales.php`**:
+  - Al cargar una orden al carrito (`loadOrderToCart`), ahora se persiste `active_order_id` en `session()` junto con el carrito y el cliente, y se restaura en `mount()` si el carrito sigue activo y la orden existe.
+  - Garantiza que, incluso si el operador refresca la página (`F5`) o cambia temporalmente de módulo antes de facturar o guardar, la factura conserve el `order_number` de origen y **siempre elimine la orden original** al completarse la venta (evitando órdenes huérfanas como `P00002487` → `F00007033`).
+
 ## [1.10.516] - 2026-12-10
 
 ### Fixed & Improved (Tendencia de Compra de 3 Meses y Actualización Instantánea al Cambiar Cliente en Ventas POS)

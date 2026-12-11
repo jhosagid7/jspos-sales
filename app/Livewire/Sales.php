@@ -1250,7 +1250,27 @@ class Sales extends Component
         $this->search = null;
         $this->order_selected_id = null;
         $this->status = 'pending';
-        $this->order_id = null;
+
+        // Restore active loaded order_id across page refreshes / module switches if cart still has items
+        $sessionOrderId = session('active_order_id', null);
+        $sessionCart = session('cart', []);
+        if ($sessionOrderId && !empty($sessionCart)) {
+            $restoredOrder = Order::find($sessionOrderId);
+            if ($restoredOrder && !in_array($restoredOrder->status, ['deleted', 'returned'], true)) {
+                $this->order_id = (int) $restoredOrder->id;
+                if (empty($this->order_notes) && !empty($restoredOrder->notes)) {
+                    $this->order_notes = $restoredOrder->notes;
+                }
+            } else {
+                session()->forget('active_order_id');
+                $this->order_id = null;
+            }
+        } else {
+            if (empty($sessionCart)) {
+                session()->forget('active_order_id');
+            }
+            $this->order_id = null;
+        }
 
         $this->loadCurrencies(); // Cargar monedas disponibles
 
@@ -1839,6 +1859,7 @@ class Sales extends Component
             );
             $this->clear();
             session()->forget('sale_customer');
+            session()->forget('active_order_id');
 
             $details = $doc->details;
             \Log::info("Cloning document found. Details count: " . count($details));
@@ -1907,6 +1928,7 @@ class Sales extends Component
 
         $this->setCustomer($customer);
         $this->order_id = $orderId;
+        session(['active_order_id' => (int) $orderId]);
         $this->driver_id = $order->driver_id;
         $this->paymentAgreement = $order->payment_agreement ?? 'USD';
         $this->order_notes = $order->notes;
@@ -2100,6 +2122,7 @@ class Sales extends Component
             // Limpiar estado actual antes de cargar los nuevos datos
             $this->clear();
             session()->forget('sale_customer');
+            session()->forget('active_order_id');
 
             // Guardar ID y snapshot original (DESPUÉS de clear para que no se borren)
             $this->editing_sale_id = $saleId;
@@ -3628,7 +3651,8 @@ class Sales extends Component
         $this->original_sale_data = null;
         $this->originalSaleItems = [];
         $this->originalPaymentType = null;
-        session()->forget(['payments', 'changeDistribution', 'remainingAmount', 'change', 'editing_sale_id', 'sale_customer']);
+        session()->forget(['payments', 'changeDistribution', 'remainingAmount', 'change', 'editing_sale_id', 'sale_customer', 'active_order_id']);
+        $this->order_id = null;
         $this->trends = [];
         $this->save();
         $this->dispatch('refresh');
@@ -4735,8 +4759,9 @@ class Sales extends Component
 
             // Get Order Number if exists
             $orderNumber = null;
-            if ($this->order_id) {
-                $order = Order::find($this->order_id);
+            $effectiveOrderId = $this->order_id ?: session('active_order_id');
+            if ($effectiveOrderId) {
+                $order = Order::find($effectiveOrderId);
                 if ($order) {
                     $orderNumber = $order->order_number;
                 }
@@ -5406,14 +5431,15 @@ class Sales extends Component
 
             // Delete the source Order (if any) WITHIN the transaction for atomicity
             $webSourceOrder = null;
-            if ($this->order_id) {
-                $sourceOrder = Order::find($this->order_id);
+            $effectiveOrderIdToDelete = $this->order_id ?: session('active_order_id');
+            if ($effectiveOrderIdToDelete) {
+                $sourceOrder = Order::find($effectiveOrderIdToDelete);
                 if ($sourceOrder) {
                     $webSourceOrder = clone $sourceOrder;
                     // Delete details first (if no cascade)
                     $sourceOrder->details()->delete();
                     $sourceOrder->delete();
-                    Log::info("Order {$this->order_id} deleted after successful sale.");
+                    Log::info("Order {$effectiveOrderIdToDelete} deleted after successful sale.");
                 }
             }
 
@@ -5537,6 +5563,7 @@ class Sales extends Component
             );
             $this->clear();
             session()->forget('sale_customer');
+            session()->forget('active_order_id');
             $this->work_order_id = null;
             $this->work_order_vehicle = null;
             $this->document_type = 'invoice';
@@ -5648,10 +5675,11 @@ class Sales extends Component
             }
 
             $syncedOrderProductIds = [];
+            $effectiveOrderIdToSave = $this->order_id ?: session('active_order_id');
 
-            if ($this->order_id) {
+            if ($effectiveOrderIdToSave) {
                 // Actualiza la orden existente
-                $order = Order::find($this->order_id);
+                $order = Order::find($effectiveOrderIdToSave);
 
                 if ($order) {
                     $updateData = [
@@ -5880,6 +5908,7 @@ class Sales extends Component
             );
             $this->clear();
             session()->forget('sale_customer');
+            session()->forget('active_order_id');
             // Obtener el último registro insertado
             $order = Order::latest('id')->first();
 
