@@ -646,14 +646,14 @@
                         @endmenuAllowed
                         @endmodule
 
-                        @can('reconciliation.manage')
+                        @menuAllowed('reconciliation.index')
                         <li class="nav-item">
                             <a href="{{ route('reconciliation.index') }}" class="nav-link {{ Request::is('treasury/reconciliation*') ? 'active' : '' }}">
                                 <i class="fas fa-balance-scale nav-icon text-info"></i>
                                 <p>Conciliación Bancaria</p>
                             </a>
                         </li>
-                        @endcan
+                        @endmenuAllowed
                     </ul>
                 </li>
                 @endanyMenuAllowed

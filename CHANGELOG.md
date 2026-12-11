@@ -1,3 +1,10 @@
+## [1.10.522] - 2026-12-11
+
+### Fixed (Visibilidad de Conciliación Bancaria en el Menú Lateral y Menús Permitidos por Usuario)
+- **`sidebar.blade.php` + `routes/web.php` + `BankReconciliation::mount()`**:
+  - Se reemplazó `@can('reconciliation.manage')` por `@menuAllowed('reconciliation.index')` en el menú lateral y se validó acceso en `BankReconciliation::mount()` aceptando `isSuperAdmin()`, permiso `reconciliation.manage` o activación en **Menús Permitidos por Usuario**.
+  - Corrige el caso donde usuarios con `Super Admin` (por `profile`/rol) o con la casilla activada en *Menús Permitidos por Usuario* no veían *Conciliación Bancaria* en su menú lateral.
+
 ## [1.10.521] - 2026-12-11
 
 ### Added (Alerta de Sugerido por Referencia con Diferencia de Monto)

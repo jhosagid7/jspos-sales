@@ -43,6 +43,18 @@ class BankReconciliation extends Component
 
     public function mount(): void
     {
+        $user = Auth::user();
+        if (
+            !$user
+            || (
+                !$user->isSuperAdmin()
+                && !$user->can('reconciliation.manage')
+                && !\App\Services\ShortcutService::isMenuAllowedForUser('reconciliation.index', $user)
+            )
+        ) {
+            abort(403, 'No tienes permiso para acceder a Conciliación Bancaria.');
+        }
+
         $latest = BankReconciliationBatch::query()->latest('id')->first();
         if ($latest) {
             $this->activeBatchId = $latest->id;
