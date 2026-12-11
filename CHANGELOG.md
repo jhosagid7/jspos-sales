@@ -1,3 +1,10 @@
+## [1.10.519] - 2026-12-11
+
+### Fixed (Lector PDF Embebido sin Dependencia de Composer para Actualizaciones por Updater)
+- **`resources/libs/pdfparser/` + `BankStatementParserService::ensurePdfParserLoaded()`**:
+  - Se empaquetó la librería pura PHP `smalot/pdfparser` (~340 KB) dentro de `resources/libs/pdfparser/` con autoloader automático de respaldo cuando `vendor/smalot/pdfparser` no está presente.
+  - Soluciona el error *"No se encontraron movimientos de ingreso"* en PCs de producción que actualizan desde el Updater del sistema (donde no se ejecuta `composer install`).
+
 ## [1.10.518] - 2026-12-11
 
 ### Added (Módulo de Conciliación Bancaria PDF vs. POS)

@@ -87,6 +87,7 @@ class BankStatementParserService
     public function extractPdfText(string $filePath): string
     {
         try {
+            $this->ensurePdfParserLoaded();
             $parser = new PdfParser();
             $pdf = $parser->parseFile($filePath);
             return (string) $pdf->getText();
@@ -94,6 +95,34 @@ class BankStatementParserService
             Log::warning('BankStatementParserService::extractPdfText failed: ' . $e->getMessage());
             return '';
         }
+    }
+
+    /**
+     * Fallback PSR-0 autoloader for production PCs updated via the Updater
+     * (which pulls source updates without running `composer install`).
+     */
+    protected function ensurePdfParserLoaded(): void
+    {
+        if (class_exists(PdfParser::class)) {
+            return;
+        }
+
+        $baseDir = resource_path('libs/pdfparser');
+        if (!is_dir($baseDir)) {
+            return;
+        }
+
+        spl_autoload_register(static function (string $class) use ($baseDir): void {
+            $prefix = 'Smalot\\PdfParser\\';
+            if (!str_starts_with($class, $prefix)) {
+                return;
+            }
+            $relativePath = str_replace('\\', DIRECTORY_SEPARATOR, $class) . '.php';
+            $fullPath = $baseDir . DIRECTORY_SEPARATOR . $relativePath;
+            if (is_file($fullPath)) {
+                require_once $fullPath;
+            }
+        });
     }
 
     public function detectParser(string $text, string $accountType = 'bank'): string
