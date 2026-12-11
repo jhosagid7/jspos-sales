@@ -1,3 +1,20 @@
+## [1.10.518] - 2026-12-11
+
+### Added (Módulo de Conciliación Bancaria PDF vs. POS)
+- **Ubicación y Permisos**:
+  - Nueva pantalla **Finanzas y Auditoría → Conciliación Bancaria** (`/treasury/reconciliation`, permiso `reconciliation.manage` asignado automáticamente a `Super Admin`, `Admin` y `Administrador` en la migración `2026_12_11_100000_create_bank_reconciliation_tables.php`).
+- **Motor Híbrido de Lectura de PDFs (`BankStatementParserService` + `smalot/pdfparser`)**:
+  - Lectores nativos instantáneos ($0 costo IA) verificados contra reportes reales diarios y mensuales:
+    - **Banco de Venezuela (BDV)**: procesa 30+ páginas en <200ms (`NC`/`DP`, referencias de 13 dígitos, montos europeos).
+    - **Banco Mercantil**: formato 2 columnas multilínea, extrae `CON REFERENCIA` y remitente (`ORDENADA POR` / `ENVIADO POR`), e ignora automáticamente la sección duplicada `OPERACIONES CON SU LLAVE MERCANTIL`.
+    - **Capital One Bank (Zelle USD)**: lee créditos `CREDIT`, montos US (`+$150.00`) y nombre de remitente, soportando pagos duplicados del mismo día y monto.
+    - **Binance Pay (USDT)**: lee `Transaction History` (`USDT` positivos) y concilia 1-a-1 por Fecha (±1 día) + Monto exacto sin depender del código `P_...`.
+  - **Respaldo Universal con Gemini IA**: cualquier otro banco (Provincial, Banesco, Banplus, BofA, etc.) o PDF escaneado se procesa automáticamente vía `GeminiAiService`.
+- **Motor de Emparejamiento 1-a-1 y Auditoría (`BankReconciliationService` + Livewire `Treasury\BankReconciliation`)**:
+  - Cruza créditos del PDF contra `bank_records`, `zelle_records` y `usdt_records` con sello anti-duplicados (`line_hash`) para poder subir movimientos diarios y luego el mensual sin duplicar pagos.
+  - **4 Tarjetas KPI y Pestañas**: Total Ingresos PDF, 🟢 Total Conciliado, 🟡 Sugeridos / Pendiente por Registrar en POS, y 🔴 **Auditoría Inversa (En POS pero NO en PDF)**.
+  - Acciones en 1 clic: **Confirmar** (o Confirmar Todos los Sugeridos, completando automáticamente referencias `SIN-REF-*` en el POS), **Vincular Manualmente** con buscador de pagos POS, **Desvincular** e **Ignorar** (ej. intereses o transferencias propias).
+
 ## [1.10.517] - 2026-12-11
 
 ### Fixed (Persistencia de Orden Activa en Sesión al Facturar o Editar)

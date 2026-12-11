@@ -370,6 +370,16 @@ class ShortcutService
                 'category' => 'Finanzas & Caja',
                 'color' => '#ffc107',
             ],
+            'reconciliation.index' => [
+                'key' => 'reconciliation.index',
+                'label' => 'Conciliación Bancaria',
+                'short_label' => 'Conciliación',
+                'icon' => 'fas fa-balance-scale',
+                'route' => 'reconciliation.index',
+                'permission' => 'reconciliation.manage',
+                'category' => 'Finanzas & Caja',
+                'color' => '#17a2b8',
+            ],
 
             // ==========================================
             // 5. REGISTROS MAESTROS

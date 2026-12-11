@@ -469,7 +469,7 @@
 
                 {{-- MÓDULO 4: FINANZAS Y AUDITORÍA --}}
                 @unlessrole('Driver')
-                @anyMenuAllowed(['cash-register.close', 'credit.auth.history', 'cash.count', 'reports.accounts.receivable', 'customer-statement', 'reports.returns', 'pos.debit-notes', 'reports.accounts.payables', 'consultation.zelle', 'consultation.usdt', 'consultation.bank', 'consultation.approvals', 'treasury.dashboard'])
+                @anyMenuAllowed(['cash-register.close', 'credit.auth.history', 'cash.count', 'reports.accounts.receivable', 'customer-statement', 'reports.returns', 'pos.debit-notes', 'reports.accounts.payables', 'consultation.zelle', 'consultation.usdt', 'consultation.bank', 'consultation.approvals', 'treasury.dashboard', 'reconciliation.index'])
                 <li class="nav-item">
                     <a href="#" class="nav-link">
                         <i class="nav-icon fas fa-file-invoice-dollar text-success"></i>
@@ -638,13 +638,22 @@
                         @module('module_treasury')
                         @menuAllowed('treasury.dashboard')
                         <li class="nav-item">
-                            <a href="{{ route('treasury.dashboard') }}" class="nav-link {{ Request::is('treasury*') ? 'active' : '' }}">
+                            <a href="{{ route('treasury.dashboard') }}" class="nav-link {{ Request::is('treasury') ? 'active' : '' }}">
                                 <i class="far fa-circle nav-icon"></i>
                                 <p>Tesorería / Bancos</p>
                             </a>
                         </li>
                         @endmenuAllowed
                         @endmodule
+
+                        @can('reconciliation.manage')
+                        <li class="nav-item">
+                            <a href="{{ route('reconciliation.index') }}" class="nav-link {{ Request::is('treasury/reconciliation*') ? 'active' : '' }}">
+                                <i class="fas fa-balance-scale nav-icon text-info"></i>
+                                <p>Conciliación Bancaria</p>
+                            </a>
+                        </li>
+                        @endcan
                     </ul>
                 </li>
                 @endanyMenuAllowed

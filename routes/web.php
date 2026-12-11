@@ -161,6 +161,7 @@ Route::middleware('auth')->group(function () {
     
     // Treasury
     Route::get('treasury', \App\Livewire\Treasury\BankTreasury::class)->name('treasury.dashboard')->middleware(['can:treasury.index', 'module:module_treasury']);
+    Route::get('treasury/reconciliation', \App\Livewire\Treasury\BankReconciliation::class)->name('reconciliation.index')->middleware(['can:reconciliation.manage']);
     Route::get('reports/bank-treasury/pdf', [\App\Http\Controllers\ReportController::class, 'bankTreasuryPdf'])->name('reports.bank.treasury.pdf')->middleware(['can:treasury.index', 'module:module_treasury']);
     
     // Label Generator
